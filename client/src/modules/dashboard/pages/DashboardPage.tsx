@@ -1,14 +1,20 @@
 import { Building2, Users, Activity } from 'lucide-react'
 import { Card } from '@/shared/components/ui/card'
 import { useCompaniesQuery } from '@/modules/organization/hooks/useOrganization'
+import { useAuthStore } from '@/modules/auth/store/useAuthStore'
+import { RoleBadge } from '@/shared/components/ui/role-badge'
 
 export function DashboardPage() {
   const companies = useCompaniesQuery()
+  const user = useAuthStore((state) => state.user)
   return (
     <div className="mx-auto max-w-6xl px-4 py-8 lg:px-8">
       <div>
         <p className="text-sm text-muted-foreground">Overview</p>
-        <h1 className="mt-1 text-2xl font-semibold tracking-tight text-foreground">Dashboard</h1>
+        <div className="mt-1 flex flex-wrap items-center gap-3">
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">Dashboard</h1>
+          {user && <RoleBadge roleName={user.identityRole} />}
+        </div>
       </div>
       <div className="mt-6 grid gap-4 sm:grid-cols-3">
         {[

@@ -9,6 +9,9 @@ export interface RefreshSessionData {
   jti: string;
   tokenHash: string;
   expiresAt: Date;
+  activeCompanyId?: string | null;
+  activeGroupId?: string | null;
+  contextVersion?: number;
   userAgent?: string;
   ip?: string;
   lastUsedAt: Date;
@@ -46,6 +49,15 @@ export class RefreshSession {
 
   @Prop({ required: true })
   expiresAt: Date;
+
+  @Prop({ type: String, default: null })
+  activeCompanyId!: string | null;
+
+  @Prop({ type: String, default: null })
+  activeGroupId!: string | null;
+
+  @Prop({ type: Number, default: 0 })
+  contextVersion!: number;
 
   @Prop({ type: String, default: null })
   userAgent!: string | null;
@@ -86,11 +98,17 @@ export class User {
   @Prop({ type: [TenantMembershipSchema], default: [] })
   memberships!: TenantMembership[];
 
+  @Prop({ type: Boolean })
+  hasCompletedCompanySetup?: boolean;
+
   @Prop({ required: false })
   photo!: string;
 
   @Prop({ type: mongoose.Schema.Types.ObjectId, ref: 'MediaAsset', default: null })
   pictureAssetId!: mongoose.Types.ObjectId | null;
+
+  @Prop({ type: mongoose.Schema.Types.ObjectId, ref: 'MediaAsset', default: null })
+  avatarAssetId!: mongoose.Types.ObjectId | null;
 
   @Prop({ default: true })
   isActive!: boolean;

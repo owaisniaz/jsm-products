@@ -5,18 +5,80 @@ import type { HydratedDocument } from 'mongoose';
 export type EmployeeDocument = HydratedDocument<Employee>;
 
 @Schema({ _id: false })
-export class LeaveQuota {
+export class EmployeeCompensation {
+  @Prop({ type: Number, default: 0 })
+  monthlySalary: number;
+
+  @Prop({ type: Number, default: 0 })
+  dailyWageRate: number;
+
+  @Prop({ type: Boolean, default: false })
+  overtimeEnabled: boolean;
+
+  @Prop({
+    type: String,
+    enum: ['FIXED_HOURLY', 'MULTIPLIER'],
+    default: 'MULTIPLIER',
+  })
+  overtimeRateType: 'FIXED_HOURLY' | 'MULTIPLIER';
+
+  @Prop({ type: Number, default: null, min: 0 })
+  overtimeRateValue: number | null;
+}
+
+export const EmployeeCompensationSchema =
+  SchemaFactory.createForClass(EmployeeCompensation);
+
+@Schema({ _id: false })
+export class EmployeeLeaveOverrides {
+  @Prop({ type: Number, default: null, min: 1, max: 31 })
+  workingDaysPerMonth: number | null;
+
+  @Prop({ type: Number, default: null, min: 0 })
+  annual: number | null;
+
+  @Prop({ type: Number, default: null, min: 0 })
+  casual: number | null;
+
+  @Prop({ type: Number, default: null, min: 0 })
+  sick: number | null;
+}
+
+export const EmployeeLeaveOverridesSchema =
+  SchemaFactory.createForClass(EmployeeLeaveOverrides);
+
+@Schema({ _id: false })
+export class EmployeeLeaveBalances {
   @Prop({ type: Number, default: 0 })
   annual: number;
 
   @Prop({ type: Number, default: 0 })
-  paid: number;
+  casual: number;
 
   @Prop({ type: Number, default: 0 })
-  bonus: number;
+  sick: number;
+
+  @Prop({ type: Number, default: 0 })
+  unpaidTaken: number;
 }
 
-export const LeaveQuotaSchema = SchemaFactory.createForClass(LeaveQuota);
+export const EmployeeLeaveBalancesSchema =
+  SchemaFactory.createForClass(EmployeeLeaveBalances);
+
+@Schema({ _id: false })
+export class LegacyEmployeeLeaves {
+  @Prop({ type: Number })
+  annual?: number;
+
+  @Prop({ type: Number })
+  paid?: number;
+
+  @Prop({ type: Number })
+  bonus?: number;
+}
+
+export const LegacyEmployeeLeavesSchema =
+  SchemaFactory.createForClass(LegacyEmployeeLeaves);
 
 @Schema({ collection: 'employees', timestamps: true })
 export class Employee {
@@ -53,8 +115,39 @@ export class Employee {
   @Prop({ type: Types.ObjectId, ref: 'Employee', default: null, index: true })
   reportingManagerId: Types.ObjectId | null;
 
-  @Prop({ type: LeaveQuotaSchema, default: () => ({}) })
-  leaves: LeaveQuota;
+  @Prop({
+    type: String,
+    enum: ['PROBATION', 'PERMANENT', 'DAILY_WAGE'],
+    default: 'PROBATION',
+  })
+  employmentType: 'PROBATION' | 'PERMANENT' | 'DAILY_WAGE';
+
+  @Prop({ type: Date, required: true })
+  joiningDate: Date;
+
+  @Prop({ type: Date, default: null })
+  probationEndDate: Date | null;
+
+  @Prop({ type: Date, default: null })
+  probationCompletedAt: Date | null;
+
+  @Prop({ type: EmployeeCompensationSchema, default: () => ({}) })
+  compensation: EmployeeCompensation;
+
+  @Prop({ type: EmployeeLeaveOverridesSchema, default: () => ({}) })
+  policyOverrides: EmployeeLeaveOverrides;
+
+  @Prop({ type: EmployeeLeaveBalancesSchema, default: () => ({}) })
+  leaveBalances: EmployeeLeaveBalances;
+
+  @Prop({ type: LegacyEmployeeLeavesSchema, default: undefined })
+  leaves?: LegacyEmployeeLeaves;
+
+  @Prop({ type: Date, default: null })
+  legacyLeavesReviewedAt: Date | null;
+
+  @Prop({ type: Types.ObjectId, ref: 'User', default: null })
+  legacyLeavesReviewedBy: Types.ObjectId | null;
 
   @Prop({ type: Boolean, default: true })
   isActive: boolean;

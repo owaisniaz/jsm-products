@@ -6,6 +6,7 @@ export const envSchema = z.object({
     .default('development'),
 
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+  APP_URL: z.string().url().optional(),
   CLIENT_ORIGIN: z.string().url().default('http://localhost:5173'),
 
   MONGODB_URI: z
@@ -32,7 +33,7 @@ export const envSchema = z.object({
   MAIL_FROM: z.string().optional(),
   MAIL_DRIVER: z.enum(['nodemailer', 'production']).optional(),
 
-  STORAGE_DRIVER: z.enum(['s3', 'gcs']).default('s3'),
+  STORAGE_DRIVER: z.enum(['local', 's3', 'gcs']).optional(),
   AWS_REGION: z.string().default('us-east-1'),
   AWS_S3_BUCKET: z.string().optional(),
   AWS_S3_ENDPOINT: z.string().url().optional(),

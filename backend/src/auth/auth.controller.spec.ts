@@ -16,6 +16,8 @@ describe('AuthController', () => {
     signup: vi.fn(),
     signin: vi.fn(),
     refresh: vi.fn(),
+    getCurrentUser: vi.fn(),
+    acceptInvite: vi.fn(),
     logout: vi.fn(),
     logoutAll: vi.fn(),
     sessions: vi.fn(),
@@ -47,6 +49,8 @@ describe('AuthController', () => {
     authService.signup.mockReset();
     authService.signin.mockReset();
     authService.refresh.mockReset();
+    authService.getCurrentUser.mockReset();
+    authService.acceptInvite.mockReset();
     authService.logout.mockReset();
     authService.logoutAll.mockReset();
     authService.sessions.mockReset();
@@ -83,7 +87,7 @@ describe('AuthController', () => {
 
     await expect(
       controller.signup(signupData, request, response),
-    ).resolves.toEqual(session.user);
+    ).resolves.toEqual({ user: session.user });
     expect(authService.signup).toHaveBeenCalledWith(signupData, {
       userAgent: 'Browser',
       ip: '192.0.2.1',
@@ -104,7 +108,7 @@ describe('AuthController', () => {
 
     await expect(
       controller.signin(signinData, request, response),
-    ).resolves.toEqual(session.user);
+    ).resolves.toEqual({ user: session.user });
     expect(authService.signin).toHaveBeenCalledWith(signinData, {
       userAgent: 'Browser',
       ip: '192.0.2.1',
@@ -113,14 +117,58 @@ describe('AuthController', () => {
   });
 
   it('rotates cookies when refreshing the session', async () => {
-    const request = {} as Request;
+    const request = {
+      authRefreshTraceId: 'test-refresh-trace',
+    } as Request;
     cookieService.getRefresh.mockReturnValue('refresh-token');
     authService.refresh.mockResolvedValue(session);
 
-    await expect(controller.refresh(request, response)).resolves.toEqual(
-      session.user,
+    await expect(controller.refresh(request, response)).resolves.toEqual({
+      user: session.user,
+    });
+    expect(authService.refresh).toHaveBeenCalledWith(
+      'refresh-token',
+      'test-refresh-trace',
     );
-    expect(authService.refresh).toHaveBeenCalledWith('refresh-token');
+    expect(cookieService.set).toHaveBeenCalledWith(response, session.tokens);
+  });
+
+  it('returns the active identity context from the current-user endpoint', async () => {
+    const request = {
+      user: {
+        sub: 'authenticated-user',
+        activeCompanyId: 'company-id',
+      },
+    } as AuthenticatedRequest;
+    authService.getCurrentUser.mockResolvedValue(session.user);
+
+    await expect(controller.me(request)).resolves.toEqual({ user: session.user });
+    expect(authService.getCurrentUser).toHaveBeenCalledWith(
+      'authenticated-user',
+      'company-id',
+      undefined,
+    );
+  });
+
+  it('sets session cookies and returns the user when accepting an invite', async () => {
+    const request = {
+      get: vi.fn().mockReturnValue('Browser'),
+      ip: '192.0.2.1',
+    } as unknown as Request;
+    authService.acceptInvite.mockResolvedValue(session);
+
+    await expect(
+      controller.acceptInvite(
+        { token: 'invite-token', password: 'Pass1234!' },
+        request,
+        response,
+      ),
+    ).resolves.toEqual({ user: session.user });
+    expect(authService.acceptInvite).toHaveBeenCalledWith(
+      'invite-token',
+      'Pass1234!',
+      { userAgent: 'Browser', ip: '192.0.2.1' },
+    );
     expect(cookieService.set).toHaveBeenCalledWith(response, session.tokens);
   });
 

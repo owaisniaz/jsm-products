@@ -84,7 +84,24 @@ describe('Refresh-session MongoDB concurrency (e2e)', () => {
       user.id,
       session('other-jti', 'other-hash', 'Device two'),
     );
-    const authSessionService = new AuthSessionService(repository, tokenService);
+    const authSessionService = new AuthSessionService(
+      repository,
+      tokenService,
+      {
+        resolveAssetUrl: async () => null,
+      } as never,
+      {
+        resolve: async () => ({
+          identityRole: 'SUPER_ADMIN',
+          activeCompanyId: null,
+          activeGroupId: null,
+          activeContext: null,
+          hasCompletedCompanySetup: false,
+          permissions: ['*'],
+          accountType: 'OWNER',
+        }),
+      } as never,
+    );
     const results = await Promise.allSettled([
       authSessionService.refresh(oldTokens.refreshToken),
       authSessionService.refresh(oldTokens.refreshToken),

@@ -95,10 +95,23 @@ unique, lowercase `email` fields. Mongoose manages the `createdAt` and
 ## Authentication
 
 Signup and signin set access and refresh tokens in HttpOnly cookies and return
-only the user's profile in JSON. The refresh cookie is rotated by
+the authenticated user's profile and backend-generated navigation in JSON. The
+same user response is returned by refresh and `GET /api/v1/auth/me`. Navigation
+items have stable IDs, labels, optional paths and icon keys, and nested
+`children`; the backend filters them using the user's resolved permissions.
+Navigation definitions and their required permissions are maintained in
+`src/auth/navigation.ts`. The frontend renders this response without defining
+menu labels, routes, module hierarchy, or menu permissions. Existing backend
+guards remain responsible for authorizing protected operations. The refresh cookie is rotated by
 `POST /api/v1/auth/refresh`; its hashed value is tracked per device, so signing
 in on another device does not invalidate existing sessions. A rotated or
 expired refresh token is rejected.
+
+Company and group `ownerUserId` values are the source of truth for Super Admin
+scope; owners receive wildcard permissions without a manually assigned role.
+For a selected company, ownership of that company or its parent group grants
+Super Admin access only within that tenant. Staff memberships and role
+permissions in other companies remain scoped independently.
 
 For browser clients, configure `CLIENT_ORIGIN` (defaults to
 `http://localhost:5173`) and send requests with credentials enabled. For

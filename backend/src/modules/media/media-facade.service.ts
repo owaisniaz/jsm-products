@@ -18,6 +18,7 @@ import type { IStorageProvider } from './interfaces/storage-provider.interface.j
 import {
   ALLOWED_MEDIA_MIME_TYPES,
   MAX_MEDIA_SIZE_BYTES,
+  MAX_SIGNUP_AVATAR_SIZE_BYTES,
 } from './dtos/media.dto.js';
 import type {
   MediaAssetDocument,
@@ -36,6 +37,11 @@ export interface CreateMediaUploadParams {
   mimeType: string;
   sizeBytes: number;
   purpose: MediaAssetPurpose;
+}
+
+export interface CreateSignupAvatarUploadParams {
+  mimeType: string;
+  sizeBytes: number;
 }
 
 @Injectable()
@@ -84,6 +90,76 @@ export class MediaFacadeService {
       storageKey: signedUpload.storageKey,
       expiresInSeconds: signedUpload.expiresInSeconds,
     };
+  }
+
+  async createSignupAvatarPresignedUpload(
+    params: CreateSignupAvatarUploadParams,
+  ) {
+    if (!ALLOWED_MEDIA_MIME_TYPES.some((mimeType) => mimeType === params.mimeType)) {
+      throw new BadRequestException('Unsupported media MIME type');
+    }
+    if (
+      !Number.isInteger(params.sizeBytes) ||
+      params.sizeBytes < 1 ||
+      params.sizeBytes > MAX_SIGNUP_AVATAR_SIZE_BYTES
+    ) {
+      throw new BadRequestException('Avatar must be no larger than 2 MB');
+    }
+
+    const extension = EXTENSION_BY_MIME_TYPE[params.mimeType];
+    const storageKey = `public-staging/avatars/${randomUUID()}.${extension}`;
+    const signedUpload = await this.activeStorageProvider.createPresignedUploadUrl({
+      storageKey,
+      mimeType: params.mimeType,
+      sizeBytes: params.sizeBytes,
+      expiresInSeconds: UPLOAD_URL_EXPIRY_SECONDS,
+    });
+    const asset = await this.mediaAssetRepository.createPending({
+      companyId: null,
+      uploadedBy: null,
+      provider: this.activeStorageProvider.providerName,
+      storageKey,
+      mimeType: params.mimeType,
+      sizeBytes: params.sizeBytes,
+      purpose: 'SIGNUP_AVATAR',
+    });
+
+    return {
+      assetId: asset.id,
+      uploadUrl: signedUpload.uploadUrl,
+      storageKey: signedUpload.storageKey,
+      expiresInSeconds: signedUpload.expiresInSeconds,
+    };
+  }
+
+  async claimAndCommitSignupAsset(
+    assetId: string,
+    userId: Types.ObjectId,
+    session?: ClientSession,
+  ): Promise<MediaAssetDocument> {
+    const asset = await this.findAsset(assetId, session);
+    if (
+      asset.purpose !== 'SIGNUP_AVATAR' ||
+      asset.status !== 'PENDING' ||
+      asset.uploadedBy !== null
+    ) {
+      throw new ConflictException('Signup avatar is not available to claim');
+    }
+
+    const provider = this.storageProviderRegistry.get(asset.provider);
+    if (!(await provider.verifyObjectExists(asset.storageKey))) {
+      throw new BadRequestException('Uploaded avatar object was not found');
+    }
+
+    const claimedAsset = await this.mediaAssetRepository.claimSignupPending(
+      assetId,
+      userId,
+      session,
+    );
+    if (!claimedAsset) {
+      throw new ConflictException('Signup avatar is no longer available to claim');
+    }
+    return claimedAsset;
   }
 
   async commitAsset(
@@ -207,7 +283,7 @@ export class MediaFacadeService {
     expectedOwnerId: string,
     expectedCompanyId?: string | null,
   ): void {
-    if (asset.uploadedBy.toString() !== expectedOwnerId) {
+    if (!asset.uploadedBy || asset.uploadedBy.toString() !== expectedOwnerId) {
       throw new ForbiddenException('Media asset does not belong to this user');
     }
     if (

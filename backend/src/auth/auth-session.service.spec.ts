@@ -7,12 +7,17 @@ import type { UserRepository } from '../user/user.repository.js';
 import type { UserDocument } from '../user/user.schema.js';
 import { AuthSessionService } from './auth-session.service.js';
 import type { TokenService } from './token.service.js';
+import { MediaFacadeService } from '../modules/media/media-facade.service.js';
+import { Types } from 'mongoose';
+import type { UserIdentityContext } from './types.js';
+import { IdentityContextService } from './identity-context.service.js';
 
 describe('AuthSessionService', () => {
   const userRepository = {
     addRefreshSession: vi.fn(),
     findByIdWithRefreshSessions: vi.fn(),
     rotateRefreshSession: vi.fn(),
+    updateRefreshSessionContext: vi.fn(),
     revokeRefreshSession: vi.fn(),
     revokeRefreshSessionByJti: vi.fn(),
     revokeAllRefreshSessions: vi.fn(),
@@ -22,6 +27,22 @@ describe('AuthSessionService', () => {
     hash: vi.fn(),
     compare: vi.fn(),
     verifyRefresh: vi.fn(),
+    generateAccessToken: vi.fn(),
+  };
+  const mediaFacade = {
+    resolveAssetUrl: vi.fn(),
+  };
+  const identityContext: UserIdentityContext = {
+    identityRole: 'SUPER_ADMIN',
+    activeCompanyId: null,
+    activeGroupId: null,
+    activeContext: null,
+    hasCompletedCompanySetup: false,
+    permissions: ['*'],
+    accountType: 'OWNER',
+  };
+  const identityContextService = {
+    resolve: vi.fn().mockResolvedValue(identityContext),
   };
   const tokens = {
     accessToken: 'access-token',
@@ -33,6 +54,9 @@ describe('AuthSessionService', () => {
     jti: 'previous-jti',
     tokenHash: 'stored-old-hash',
     expiresAt: new Date('2030-01-01T00:00:00.000Z'),
+    activeCompanyId: null,
+    activeGroupId: null,
+    contextVersion: 1,
     userAgent: 'Browser',
     ip: '192.0.2.1',
     lastUsedAt: new Date('2029-01-01T00:00:00.000Z'),
@@ -46,6 +70,7 @@ describe('AuthSessionService', () => {
       username: 'Taylor',
       email: 'taylor@example.com',
       isActive: true,
+      status: 'ACTIVE',
       roles: [],
       refreshSessions,
     }) as unknown as UserDocument;
@@ -58,6 +83,9 @@ describe('AuthSessionService', () => {
       .mockReset()
       .mockResolvedValue(user);
     userRepository.rotateRefreshSession.mockReset().mockResolvedValue(true);
+    userRepository.updateRefreshSessionContext
+      .mockReset()
+      .mockResolvedValue(true);
     userRepository.revokeRefreshSession.mockReset().mockResolvedValue(true);
     userRepository.revokeRefreshSessionByJti
       .mockReset()
@@ -70,11 +98,19 @@ describe('AuthSessionService', () => {
       sub: 'user-id',
       type: 'refresh',
       jti: 'previous-jti',
+      activeCompanyId: null,
     });
+    tokenService.generateAccessToken
+      .mockReset()
+      .mockResolvedValue('updated-access-token');
+    mediaFacade.resolveAssetUrl.mockReset();
+    identityContextService.resolve.mockReset().mockResolvedValue(identityContext);
 
     service = new AuthSessionService(
       userRepository as unknown as UserRepository,
       tokenService as unknown as TokenService,
+      mediaFacade as unknown as MediaFacadeService,
+      identityContextService as unknown as IdentityContextService,
     );
   });
 
@@ -84,13 +120,19 @@ describe('AuthSessionService', () => {
       ip: '192.0.2.1',
     });
 
-    expect(tokenService.generatePair).toHaveBeenCalledWith({ id: 'user-id' });
+    expect(tokenService.generatePair).toHaveBeenCalledWith({
+      id: 'user-id',
+      ...identityContext,
+    });
     expect(userRepository.addRefreshSession).toHaveBeenCalledWith(
       'user-id',
       expect.objectContaining({
         jti: tokens.refreshJti,
         tokenHash: 'hash:new-refresh-token',
         expiresAt: tokens.refreshExpiresAt,
+        activeCompanyId: null,
+        activeGroupId: null,
+        contextVersion: 1,
         userAgent: 'Browser',
         ip: '192.0.2.1',
         revokedAt: null,
@@ -99,6 +141,108 @@ describe('AuthSessionService', () => {
     );
     expect(result.tokens.refreshToken).toBe('refresh-token');
     expect(JSON.stringify(result)).not.toContain('hash:new-refresh-token');
+  });
+
+  it('restores persisted group context when rotating a refresh session', async () => {
+    const groupContext: UserIdentityContext = {
+      ...identityContext,
+      activeGroupId: 'group-id',
+      activeContext: {
+        type: 'group',
+        groupId: 'group-id',
+        companyId: null,
+        name: 'Umbrella',
+      },
+    };
+    const groupSession = {
+      ...previousSession,
+      activeGroupId: 'group-id',
+      contextVersion: 1,
+    };
+    userRepository.findByIdWithRefreshSessions.mockResolvedValueOnce(
+      makeUser([groupSession]),
+    );
+    identityContextService.resolve.mockResolvedValueOnce(groupContext);
+
+    const result = await service.refresh('old-refresh-token');
+
+    expect(identityContextService.resolve).toHaveBeenCalledWith(
+      expect.anything(),
+      null,
+      'group-id',
+    );
+    expect(tokenService.generatePair).toHaveBeenCalledWith({
+      id: 'user-id',
+      ...groupContext,
+    });
+    expect(userRepository.rotateRefreshSession).toHaveBeenCalledWith(
+      'user-id',
+      { jti: 'previous-jti', tokenHash: 'stored-old-hash' },
+      expect.objectContaining({
+        activeCompanyId: null,
+        activeGroupId: 'group-id',
+        contextVersion: 1,
+      }),
+    );
+    expect(result.user.activeContext).toEqual(groupContext.activeContext);
+  });
+
+  it('includes the resolved avatar URL in session user responses', async () => {
+    const avatarAssetId = new Types.ObjectId();
+    const userWithAvatar = {
+      id: 'user-id',
+      username: 'Taylor',
+      email: 'taylor@example.com',
+      isActive: true,
+      roles: [],
+      refreshSessions: [],
+      avatarAssetId,
+    } as unknown as UserDocument;
+    mediaFacade.resolveAssetUrl.mockResolvedValue({
+      assetId: avatarAssetId.toString(),
+      url: 'https://cdn.example/avatar.webp',
+    });
+
+    const result = await service.create(userWithAvatar);
+
+    expect(mediaFacade.resolveAssetUrl).toHaveBeenCalledWith(
+      avatarAssetId.toString(),
+    );
+    expect(result.user.avatarUrl).toBe('https://cdn.example/avatar.webp');
+  });
+
+  it('returns resolved identity and onboarding state in the session user', async () => {
+    identityContextService.resolve.mockResolvedValueOnce({
+      identityRole: 'EMPLOYEE',
+      activeCompanyId: 'company-id',
+      hasCompletedCompanySetup: true,
+      permissions: ['attendance:read'],
+      accountType: 'STAFF',
+    });
+    const result = await service.create(user);
+    expect(result.user).toMatchObject({
+      identityRole: 'EMPLOYEE',
+      activeCompanyId: 'company-id',
+      hasCompletedCompanySetup: true,
+      permissions: ['attendance:read'],
+      navigation: [
+        {
+          id: 'dashboard',
+          path: '/dashboard',
+          children: [],
+        },
+        {
+          id: 'employee',
+          children: [
+            {
+              id: 'attendance',
+              path: '/hr/attendance',
+              children: [],
+            },
+          ],
+        },
+      ],
+    });
   });
 
   it('creates independent refresh sessions for separate devices', async () => {
@@ -123,6 +267,34 @@ describe('AuthSessionService', () => {
       2,
       'user-id',
       expect.objectContaining({ jti: 'second-jti', userAgent: 'Device two' }),
+    );
+  });
+
+  it('persists group scope separately from company scope for the active session', async () => {
+    const groupContext: UserIdentityContext = {
+      ...identityContext,
+      activeGroupId: 'group-id',
+      activeContext: {
+        type: 'group',
+        groupId: 'group-id',
+        companyId: null,
+        name: 'Umbrella',
+      },
+    };
+
+    await service.switchContext('user-id', 'previous-jti', groupContext);
+
+    expect(tokenService.generateAccessToken).toHaveBeenCalledWith(
+      { id: 'user-id', ...groupContext },
+      'previous-jti',
+    );
+    expect(userRepository.updateRefreshSessionContext).toHaveBeenCalledWith(
+      'user-id',
+      'previous-jti',
+      expect.objectContaining({
+        activeCompanyId: null,
+        activeGroupId: 'group-id',
+      }),
     );
   });
 
@@ -155,6 +327,23 @@ describe('AuthSessionService', () => {
       }),
     );
     expect(result.user.id).toBe('user-id');
+  });
+
+  it('does not rotate a token before profile response lookups complete', async () => {
+    const userWithAvatar = Object.assign({}, user, {
+      avatarAssetId: new Types.ObjectId(),
+    }) as unknown as UserDocument;
+    userRepository.findByIdWithRefreshSessions.mockResolvedValueOnce(
+      userWithAvatar,
+    );
+    mediaFacade.resolveAssetUrl.mockRejectedValueOnce(
+      new Error('Media asset lookup failed'),
+    );
+
+    await expect(service.refresh('old-refresh-token')).rejects.toThrow(
+      'Media asset lookup failed',
+    );
+    expect(userRepository.rotateRefreshSession).not.toHaveBeenCalled();
   });
 
   it('rejects invalid tokens, expired sessions, and revoked sessions', async () => {

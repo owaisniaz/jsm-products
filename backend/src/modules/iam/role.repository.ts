@@ -12,6 +12,18 @@ export class RoleRepository {
     return this.model.find({ _id: { $in: roleIds } }).exec();
   }
 
+  findByCompanyAndIds(
+    companyId: string,
+    roleIds: Types.ObjectId[],
+  ): Promise<RoleDocument[]> {
+    return this.model
+      .find({
+        _id: { $in: roleIds },
+        companyId: new Types.ObjectId(companyId),
+      })
+      .exec();
+  }
+
   findByCompanyAndName(
     companyId: string,
     name: string,

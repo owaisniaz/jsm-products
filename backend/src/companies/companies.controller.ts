@@ -13,6 +13,7 @@ import {
 import type { PipeTransform } from '@nestjs/common';
 import { Types } from 'mongoose';
 import { AppError } from '../common/errors/app-error.js';
+import { SuperAdminGuard } from '../auth/super-admin.guard.js';
 import {
   AccessTokenGuard,
   type AuthenticatedRequest,
@@ -38,6 +39,7 @@ export class CompaniesController {
   constructor(private readonly companiesService: CompaniesService) {}
 
   @Post()
+  @UseGuards(SuperAdminGuard)
   create(@Req() request: AuthenticatedRequest, @Body() body: CreateCompanyDto) {
     return this.companiesService.create(request.user.sub, body);
   }

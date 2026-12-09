@@ -1,0 +1,6 @@
+export { AttendancePage } from '@/modules/hr/pages/AttendancePage'
+export { EmployeesPage } from '@/modules/hr/pages/EmployeesPage'
+export { HrPolicyPage } from '@/modules/hr/pages/HrPolicyPage'
+export { LeavePage } from '@/modules/hr/pages/LeavePage'
+export { PayrollPage } from '@/modules/hr/pages/PayrollPage'
+export { HrRouteGuard } from '@/modules/hr/components/HrRouteGuard'

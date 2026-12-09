@@ -9,7 +9,7 @@ import type {
   ForgotPasswordValues,
   ResetPasswordOtpValues,
   SignInValues,
-  SignUpValues,
+  SignUpRequest,
   UpdatePasswordValues,
 } from '@/modules/auth/schemas/auth.schema'
 import type { FieldValues, UseFormSetError } from 'react-hook-form'
@@ -28,13 +28,12 @@ export function useSignUpMutation() {
   const navigate = useNavigate()
   const setSession = useAuthStore((state) => state.setSession)
   return useMutation({
-    mutationFn: (values: SignUpValues) => authApi.signUp(values),
+    mutationFn: (values: SignUpRequest) => authApi.signUp(values),
     onSuccess: ({ user }) => {
-      setSession(user, false)
+      setSession(user)
       toast.success('Account created')
       navigate('/onboarding/company', { replace: true })
     },
-    onError: (error: AppApiError) => toast.error(error.message),
   })
 }
 
@@ -43,17 +42,30 @@ export function useSignInMutation() {
   const setSession = useAuthStore((state) => state.setSession)
   return useMutation({
     mutationFn: (values: SignInValues) => authApi.signIn(values),
-    onSuccess: ({ user, hasCompletedCompanySetup }) => {
-      if (hasCompletedCompanySetup === true) {
-        setSession(user, true)
-        toast.success('Signed in')
-        navigate('/dashboard', { replace: true })
-      } else {
-        setSession(user, false)
-        navigate('/onboarding/company', { replace: true })
-      }
+    onSuccess: ({ user }) => {
+      setSession(user)
+      toast.success('Signed in')
+      navigate(
+        user.identityRole === 'SUPER_ADMIN' && !user.hasCompletedCompanySetup
+          ? '/onboarding/company'
+          : '/dashboard',
+        { replace: true },
+      )
     },
-    onError: (error: AppApiError) => toast.error(error.message),
+  })
+}
+
+export function useAcceptInviteMutation() {
+  const navigate = useNavigate()
+  const setSession = useAuthStore((state) => state.setSession)
+  return useMutation({
+    mutationFn: ({ token, password }: { token: string; password: string }) =>
+      authApi.acceptInvite({ token, password }),
+    onSuccess: ({ user }) => {
+      setSession(user)
+      toast.success('Invitation accepted')
+      navigate('/dashboard', { replace: true })
+    },
   })
 }
 

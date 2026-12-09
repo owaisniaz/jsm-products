@@ -3,6 +3,7 @@ import type { ArgumentsHost, ExceptionFilter } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import type { AppError } from '../errors/app-error.js';
 import { normalizeError } from '../errors/normalize-error.js';
+import { sanitizeRequestUrl } from '../utils/sanitize-request-url.js';
 
 type Req = Request & { id?: string };
 
@@ -45,7 +46,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       requestId: req.id,
       ...(this.isDev && {
         stack: error.stack,
-        path: req.originalUrl,
+        path: sanitizeRequestUrl(req.originalUrl),
         timestamp: new Date().toISOString(),
       }),
     };
@@ -53,7 +54,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
 
   private log(error: AppError, req?: Req) {
     const status = error.getStatus();
-    const line = `[${req?.id ?? '-'}] ${req ? `${req.method} ${req.originalUrl}` : 'non-http'} -> ${status} ${error.code}: ${error.message}`;
+    const line = `[${req?.id ?? '-'}] ${req ? `${req.method} ${sanitizeRequestUrl(req.originalUrl)}` : 'non-http'} -> ${status} ${error.code}: ${error.message}`;
 
     if (status >= 500) {
       const cause = error.cause instanceof Error ? error.cause.stack : String(error.cause ?? 'none');

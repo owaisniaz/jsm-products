@@ -1,9 +1,14 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { Types } from 'mongoose';
 import type { ClientSession } from 'mongoose';
 import bcrypt from 'bcryptjs';
 import type { UserDocument } from '../../user/user.schema.js';
 import { UserRepository } from '../../user/user.repository.js';
+import { OrganizationFacadeService } from '../organization/organization.facade.js';
 import { RoleRepository } from './role.repository.js';
 
 export interface EmployeeInviteMembership {
@@ -17,6 +22,7 @@ export class IamFacadeService {
   constructor(
     private readonly userRepository: UserRepository,
     private readonly roleRepository: RoleRepository,
+    private readonly organizationFacade: OrganizationFacadeService,
   ) {}
 
   findById(userId: string): Promise<UserDocument | null> {
@@ -26,10 +32,10 @@ export class IamFacadeService {
   async findOrCreateInvited(
     email: string,
     membership: EmployeeInviteMembership,
-    session: ClientSession,
+    session?: ClientSession,
   ): Promise<UserDocument> {
     const normalizedEmail = email.trim().toLowerCase();
-    let user = await this.userRepository.findByEmail(normalizedEmail);
+    let user = await this.userRepository.findByEmail(normalizedEmail, false, session);
     if (!user) {
       user = await this.userRepository.createWithSession(
         {
@@ -65,12 +71,26 @@ export class IamFacadeService {
     return user;
   }
 
-  async addMembershipRole(
+  async setMembershipRoles(
     userId: string,
     companyId: string,
     roleIds: string[],
   ): Promise<boolean> {
-    return this.userRepository.addMembershipRoles(userId, companyId, roleIds);
+    const uniqueRoleIds = [...new Set(roleIds)];
+    const roles = await this.roleRepository.findByCompanyAndIds(
+      companyId,
+      uniqueRoleIds.map((id) => new Types.ObjectId(id)),
+    );
+    if (roles.length !== uniqueRoleIds.length) {
+      throw new BadRequestException(
+        'Every selected role must belong to the target company',
+      );
+    }
+    return this.userRepository.replaceMembershipRoles(
+      userId,
+      companyId,
+      uniqueRoleIds,
+    );
   }
 
   async acceptInvite(
@@ -89,6 +109,12 @@ export class IamFacadeService {
     companyId: string,
   ): Promise<{ accountType: 'OWNER' | 'STAFF'; permissions: string[] }> {
     const user = await this.userRepository.findById(userId);
+    if (!user) return { accountType: 'STAFF', permissions: [] };
+    if (
+      await this.organizationFacade.isOwnerOfCompanyScope(userId, companyId)
+    ) {
+      return { accountType: 'OWNER', permissions: ['*'] };
+    }
     const membership = user?.memberships?.find((item) =>
       item.companyId.toString() === companyId,
     );

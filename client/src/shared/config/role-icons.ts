@@ -26,6 +26,7 @@ import {
 export const ROLE_ICONS = {
   OWNER: Crown,
   SUPER_ADMIN: Crown,
+  ADMIN: ShieldCheck,
   MANAGER: ShieldCheck,
   TEAM_LEAD: UserCheck,
   STAFF: User,

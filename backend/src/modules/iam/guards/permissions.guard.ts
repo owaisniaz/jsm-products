@@ -22,6 +22,7 @@ export class PermissionsGuard implements CanActivate {
     if (!companyId) throw new ForbiddenException('Active company is required');
     const resolved = await this.iamFacade.getMembershipRolePermissions(request.user.sub, companyId);
     if (resolved.accountType === 'OWNER') return true;
+    if (resolved.permissions.includes('*')) return true;
     if (permissions.every((permission) =>
       resolved.permissions.includes(permission),
     )) return true;

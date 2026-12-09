@@ -33,6 +33,16 @@ export class CookieService {
     });
   }
 
+  setAccess(res: Response, accessToken: string) {
+    const accessTtl =
+      this.config.getOrThrow<number>('JWT_ACCESS_TTL_SECONDS') * 1000;
+    res.cookie(ACCESS_COOKIE, accessToken, {
+      ...this.base,
+      path: '/',
+      maxAge: accessTtl,
+    });
+  }
+
   clear(res: Response) {
     // path must match the one used when setting, or the browser keeps the cookie
     res.clearCookie(ACCESS_COOKIE, { ...this.base, path: '/' });

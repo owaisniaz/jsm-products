@@ -3,6 +3,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
 import { AccessTokenGuard } from './access-token.guard.js';
 import { CookieService } from './cookie.service.js';
+import { SuperAdminGuard } from './super-admin.guard.js';
 import { TokenService } from './token.service.js';
 
 @Module({
@@ -21,7 +22,7 @@ import { TokenService } from './token.service.js';
       }),
     }),
   ],
-  providers: [CookieService, TokenService, AccessTokenGuard],
-  exports: [CookieService, TokenService, AccessTokenGuard],
+  providers: [CookieService, TokenService, AccessTokenGuard, SuperAdminGuard],
+  exports: [CookieService, TokenService, AccessTokenGuard, SuperAdminGuard],
 })
 export class AuthSecurityModule {}

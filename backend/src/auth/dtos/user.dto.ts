@@ -21,6 +21,7 @@ export const UserSchema = z
       .min(1, 'Please confirm your password'),
 
     photo: z.string().optional(),
+    avatarAssetId: z.string().regex(/^[\da-f]{24}$/i).optional(),
   })
   .refine((data) => data.password === data.passwordConfirm, {
     message: 'Passwords do not match',

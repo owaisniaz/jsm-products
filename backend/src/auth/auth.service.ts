@@ -1,14 +1,20 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
+  Inject,
   Injectable,
   Optional,
   UnauthorizedException,
 } from '@nestjs/common';
+import { InjectConnection } from '@nestjs/mongoose';
+import { Types } from 'mongoose';
+import type { Connection } from 'mongoose';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { UserRepository } from '../user/user.repository.js';
+import type { UserDocument } from '../user/user.schema.js';
 import {
   LoginDto,
   UserDto,
@@ -17,21 +23,35 @@ import {
   type UpdatePasswordDto,
   type VerifyResetOtpDto,
 } from './dtos/user.dto.js';
-import type { AuthSession, SessionMetadata } from './types.js';
+import type {
+  AuthSession,
+  SessionMetadata,
+  SignupResponse,
+  UserIdentityContext,
+} from './types.js';
 import { AuthSessionService } from './auth-session.service.js';
 import { IamFacadeService } from '../modules/iam/iam.facade.js';
 import { OrganizationFacadeService } from '../modules/organization/organization.facade.js';
 import { TokenService } from './token.service.js';
+import { MediaFacadeService } from '../modules/media/media-facade.service.js';
+import { runInTransaction } from '../common/database/transaction.helper.js';
+import { IdentityContextService } from './identity-context.service.js';
 
 @Injectable()
 export class AuthService {
   constructor(
     private readonly userRepository: UserRepository,
     private readonly authSessionService: AuthSessionService,
-    @Optional() private readonly iamFacade: IamFacadeService | null,
-    @Optional() private readonly organizationFacade: OrganizationFacadeService | null,
-    @Optional() private readonly tokenService: TokenService | null,
+    @Optional() @Inject(IamFacadeService)
+    private readonly iamFacade: IamFacadeService | null,
+    @Optional() @Inject(OrganizationFacadeService)
+    private readonly organizationFacade: OrganizationFacadeService | null,
+    @Optional() @Inject(TokenService)
+    private readonly tokenService: TokenService | null,
     private readonly eventEmitter: EventEmitter2,
+    @InjectConnection() private readonly connection: Connection,
+    private readonly mediaFacade: MediaFacadeService,
+    private readonly identityContextService: IdentityContextService,
   ) {}
 
   async signup(
@@ -43,15 +63,61 @@ export class AuthService {
     if (await this.userRepository.findByEmail(email, true)) {
       throw new ConflictException('An account with this email already exists');
     }
-    let user: Awaited<ReturnType<UserRepository['create']>>;
-    user = await this.userRepository.create({
-      username,
-      email,
-      password: data.password,
-      ...(data.photo === undefined ? {} : { photo: data.photo }),
-    });
-
-    return this.authSessionService.create(user, metadata);
+    let user: UserDocument;
+    try {
+      user = await runInTransaction(this.connection, async (session) => {
+        const createdUser = await this.userRepository.createWithSession(
+          {
+            username,
+            email,
+            password: data.password,
+            hasCompletedCompanySetup: false,
+            avatarAssetId: data.avatarAssetId
+              ? new Types.ObjectId(data.avatarAssetId)
+              : null,
+            ...(data.photo === undefined ? {} : { photo: data.photo }),
+          },
+          session,
+        );
+        if (data.avatarAssetId) {
+          try {
+            await this.mediaFacade.claimAndCommitSignupAsset(
+              data.avatarAssetId,
+              createdUser._id,
+              session,
+            );
+          } catch (error: unknown) {
+            if (!session) {
+              try {
+                const deleted = await this.userRepository.deleteById(createdUser.id);
+                if (!deleted) {
+                  throw new Error('Newly created user was not removed');
+                }
+              } catch (rollbackError: unknown) {
+                throw new AggregateError(
+                  [error, rollbackError],
+                  'Signup avatar claim failed and user rollback did not complete',
+                );
+              }
+            }
+            throw error;
+          }
+        }
+        return createdUser;
+      });
+    } catch (error: unknown) {
+      if (
+        typeof error === 'object' &&
+        error !== null &&
+        'code' in error &&
+        error.code === 11000
+      ) {
+        throw new ConflictException('An account with this email already exists');
+      }
+      throw error;
+    }
+    const identityContext = await this.resolveUserIdentityContext(user);
+    return this.authSessionService.create(user, metadata, identityContext);
   }
 
   async signin(
@@ -85,17 +151,27 @@ export class AuthService {
       );
       const isOwner =
         membership?.accountType === 'OWNER' ||
-        company.ownerUserId.toString() === user.id;
+        (await this.organizationFacade.isOwnerOfCompanyScope(
+          user.id,
+          company.id,
+        ));
       if (!membership && !isOwner) {
         throw new UnauthorizedException('User is not a member of this company');
       }
-      return this.authSessionService.create(user, metadata, {
-        activeCompanyId: company.id,
-        accountType: isOwner ? 'OWNER' : 'STAFF',
-      });
+      const identityContext = await this.resolveUserIdentityContext(
+        user,
+        company.id,
+      );
+      return this.authSessionService.create(user, metadata, identityContext);
     }
 
-    return this.authSessionService.create(user, metadata);
+    const identityContext = await this.resolveUserIdentityContext(user);
+    if (identityContext.identityRole !== 'SUPER_ADMIN') {
+      throw new UnauthorizedException(
+        'Company code is required for company accounts',
+      );
+    }
+    return this.authSessionService.create(user, metadata, identityContext);
   }
 
   async acceptInvite(
@@ -109,10 +185,43 @@ export class AuthService {
     const invite = await this.tokenService.verifyInvite(token);
     const user = await this.iamFacade.acceptInvite(invite.userId, password);
     if (!user) throw new UnauthorizedException('Invite is no longer valid');
-    return this.authSessionService.create(user, metadata, {
-      activeCompanyId: invite.companyId,
-      accountType: 'STAFF',
+    const identityContext = await this.resolveUserIdentityContext(
+      user,
+      invite.companyId,
+    );
+    return this.authSessionService.create(user, metadata, identityContext);
+  }
+
+  async completeCompanySetup(
+    userId: string,
+  ): Promise<{ hasCompletedCompanySetup: boolean }> {
+    if (!this.organizationFacade) {
+      throw new BadRequestException('Company setup is unavailable');
+    }
+    const user = await this.userRepository.findById(userId);
+    if (!user || !user.isActive || user.status !== 'ACTIVE') {
+      throw new UnauthorizedException('User not found');
+    }
+    const identityContext = await this.resolveUserIdentityContext(user);
+    if (identityContext.identityRole !== 'SUPER_ADMIN') {
+      throw new ForbiddenException('Employees cannot complete company onboarding');
+    }
+    if (!(await this.organizationFacade.hasOwnedActiveCompany(userId))) {
+      throw new BadRequestException(
+        'Create an active company before completing setup',
+      );
+    }
+
+    const updatedUser = await this.userRepository.updateById(userId, {
+      hasCompletedCompanySetup: true,
     });
+    if (!updatedUser) {
+      throw new UnauthorizedException('User not found');
+    }
+
+    return {
+      hasCompletedCompanySetup: updatedUser.hasCompletedCompanySetup === true,
+    };
   }
 
   async forgotPassword(
@@ -172,6 +281,7 @@ export class AuthService {
     userId: string,
     data: UpdatePasswordDto,
     metadata: SessionMetadata = {},
+    activeCompanyId?: string | null,
   ): Promise<AuthSession> {
     const user = await this.userRepository.findById(userId);
     const currentPasswordHash = user?.passwordHash ?? user?.password;
@@ -195,11 +305,46 @@ export class AuthService {
     }
 
     await this.authSessionService.logoutAll(userId);
-    return this.authSessionService.create(user, metadata);
+    const identityContext = await this.resolveUserIdentityContext(
+      user,
+      activeCompanyId,
+    );
+    return this.authSessionService.create(user, metadata, identityContext);
   }
 
-  refresh(refreshToken: string): Promise<AuthSession> {
-    return this.authSessionService.refresh(refreshToken);
+  async resolveUserIdentityContext(
+    user: import('../user/user.schema.js').UserDocument,
+    activeCompanyId?: string | null,
+    activeGroupId?: string | null,
+  ): Promise<UserIdentityContext> {
+    return this.identityContextService.resolve(
+      user,
+      activeCompanyId,
+      activeGroupId,
+    );
+  }
+
+  async getCurrentUser(
+    userId: string,
+    activeCompanyId?: string | null,
+    activeGroupId?: string | null,
+  ): Promise<SignupResponse> {
+    const user = await this.userRepository.findById(userId);
+    if (!user || !user.isActive || user.status !== 'ACTIVE') {
+      throw new UnauthorizedException('User not found');
+    }
+    const identityContext = await this.resolveUserIdentityContext(
+      user,
+      activeCompanyId,
+      activeGroupId,
+    );
+    return this.authSessionService.getUserResponse(user, identityContext);
+  }
+
+  refresh(refreshToken: string, traceId?: string): Promise<AuthSession> {
+    return traceId
+      ? this.authSessionService.refresh(refreshToken, traceId)
+      : this.authSessionService.refresh(refreshToken);
   }
 
   logout(refreshToken: string): Promise<void> {

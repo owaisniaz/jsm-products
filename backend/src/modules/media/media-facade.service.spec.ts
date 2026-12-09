@@ -1,5 +1,10 @@
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+} from '@nestjs/common';
 import { Types } from 'mongoose';
+import type { ClientSession } from 'mongoose';
 import type { MediaAssetDocument } from './schemas/media-asset.schema.js';
 import type { MediaAssetRepository } from './repositories/media-asset.repository.js';
 import type { StorageProviderRegistry } from './providers/storage-provider.registry.js';
@@ -25,11 +30,27 @@ describe('MediaFacadeService', () => {
       purpose: 'EMPLOYEE_PICTURE',
       status,
     }) as unknown as MediaAssetDocument;
+  const makeSignupAsset = (
+    status: 'PENDING' | 'ACTIVE' = 'PENDING',
+    owner: Types.ObjectId | null = null,
+  ): MediaAssetDocument =>
+    ({
+      id: assetId,
+      uploadedBy: owner,
+      companyId: null,
+      provider: 'aws-s3',
+      storageKey: `public-staging/avatars/${assetId}.jpg`,
+      mimeType: 'image/jpeg',
+      sizeBytes: 1200,
+      purpose: 'SIGNUP_AVATAR',
+      status,
+    }) as unknown as MediaAssetDocument;
   const asset = makeAsset();
   const mediaAssetRepository = {
     createPending: vi.fn(),
     findById: vi.fn(),
     markActive: vi.fn(),
+    claimSignupPending: vi.fn(),
     markDeleted: vi.fn(),
   };
   const activeProvider = {
@@ -48,6 +69,9 @@ describe('MediaFacadeService', () => {
     mediaAssetRepository.createPending.mockResolvedValue(asset);
     mediaAssetRepository.findById.mockResolvedValue(asset);
     mediaAssetRepository.markActive.mockResolvedValue(makeAsset('ACTIVE'));
+    mediaAssetRepository.claimSignupPending.mockResolvedValue(
+      makeSignupAsset('ACTIVE', uploadedBy),
+    );
     mediaAssetRepository.markDeleted.mockResolvedValue(makeAsset('DELETED'));
     activeProvider.createPresignedUploadUrl.mockImplementation(
       async ({ storageKey, expiresInSeconds }) => ({
@@ -116,6 +140,65 @@ describe('MediaFacadeService', () => {
 
     expect(activeProvider.createPresignedUploadUrl).not.toHaveBeenCalled();
     expect(mediaAssetRepository.createPending).not.toHaveBeenCalled();
+  });
+
+  it('creates a pending signup avatar in the public staging prefix', async () => {
+    const signupAsset = makeSignupAsset();
+    mediaAssetRepository.createPending.mockResolvedValue(signupAsset);
+
+    const result = await service.createSignupAvatarPresignedUpload({
+      mimeType: 'image/png',
+      sizeBytes: 1200,
+    });
+
+    expect(result).toMatchObject({
+      assetId,
+      uploadUrl: 'https://storage.example/upload',
+      expiresInSeconds: 300,
+    });
+    expect(result.storageKey).toMatch(
+      /^public-staging\/avatars\/[\w-]+\.png$/,
+    );
+    expect(mediaAssetRepository.createPending).toHaveBeenCalledWith(
+      expect.objectContaining({
+        companyId: null,
+        uploadedBy: null,
+        purpose: 'SIGNUP_AVATAR',
+        storageKey: result.storageKey,
+      }),
+    );
+  });
+
+  it('claims a verified, unowned signup asset atomically', async () => {
+    const signupAsset = makeSignupAsset();
+    mediaAssetRepository.findById.mockResolvedValue(signupAsset);
+    const claimedAsset = makeSignupAsset('ACTIVE', uploadedBy);
+    mediaAssetRepository.claimSignupPending.mockResolvedValue(claimedAsset);
+    const session = {} as ClientSession;
+
+    await expect(
+      service.claimAndCommitSignupAsset(assetId, uploadedBy, session),
+    ).resolves.toBe(claimedAsset);
+
+    expect(activeProvider.verifyObjectExists).toHaveBeenCalledWith(
+      signupAsset.storageKey,
+    );
+    expect(mediaAssetRepository.claimSignupPending).toHaveBeenCalledWith(
+      assetId,
+      uploadedBy,
+      session,
+    );
+  });
+
+  it('refuses to claim an asset not owned by the public signup flow', async () => {
+    mediaAssetRepository.findById.mockResolvedValue(asset);
+
+    await expect(
+      service.claimAndCommitSignupAsset(assetId, uploadedBy),
+    ).rejects.toBeInstanceOf(ConflictException);
+
+    expect(activeProvider.verifyObjectExists).not.toHaveBeenCalled();
+    expect(mediaAssetRepository.claimSignupPending).not.toHaveBeenCalled();
   });
 
   it('rejects committing an asset from another tenant', async () => {

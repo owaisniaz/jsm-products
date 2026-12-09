@@ -72,6 +72,35 @@ describe('CompaniesService', () => {
     });
   });
 
+  it('associates a created company with the selected owned group', async () => {
+    const groupId = new Types.ObjectId().toString();
+    const company = makeCompanyRecord({
+      name: 'Northstar Retail',
+      companyCode: 'NORTH-01',
+      groupId: new Types.ObjectId(groupId),
+    });
+    groupsService.findOne.mockResolvedValue(makeGroupResponse(groupId));
+    repository.existsByCompanyCode.mockResolvedValue(false);
+    repository.existsByName.mockResolvedValue(false);
+    repository.create.mockResolvedValue(company);
+
+    await expect(
+      service.create('owner-id', {
+        name: 'Northstar Retail',
+        companyCode: 'NORTH-01',
+        groupId,
+      }),
+    ).resolves.toMatchObject({
+      groupId,
+      name: 'Northstar Retail',
+    });
+    expect(groupsService.findOne).toHaveBeenCalledWith('owner-id', groupId);
+    expect(repository.create).toHaveBeenCalledWith(
+      'owner-id',
+      expect.objectContaining({ groupId: new Types.ObjectId(groupId) }),
+    );
+  });
+
   it('rejects a duplicate company code', async () => {
     repository.existsByCompanyCode.mockResolvedValue(true);
 

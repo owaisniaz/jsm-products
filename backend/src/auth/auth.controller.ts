@@ -16,6 +16,11 @@ import {
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import {
+  createAuthRefreshTraceId,
+  getAuthRefreshTraceId,
+  logAuthRefresh,
+} from '../common/utils/auth-refresh-diagnostics.js';
+import {
   AccessTokenGuard,
   type AuthenticatedRequest,
 } from './access-token.guard.js';
@@ -45,13 +50,13 @@ export class AuthController {
     @Body() body: UserDto,
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
-  ): Promise<SignupResponse> {
+  ): Promise<{ user: SignupResponse }> {
     const session = await this.authService.signup(
       body,
       this.getSessionMetadata(request),
     );
     this.cookieService.set(response, session.tokens);
-    return session.user;
+    return { user: session.user };
   }
 
   @Post('signin')
@@ -60,13 +65,13 @@ export class AuthController {
     @Body() body: LoginDto,
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
-  ): Promise<SignupResponse> {
+  ): Promise<{ user: SignupResponse }> {
     const session = await this.authService.signin(
       body,
       this.getSessionMetadata(request),
     );
     this.cookieService.set(response, session.tokens);
-    return session.user;
+    return { user: session.user };
   }
 
   @Post('refresh')
@@ -74,15 +79,56 @@ export class AuthController {
   async refresh(
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
-  ): Promise<SignupResponse> {
+  ): Promise<{ user: SignupResponse }> {
+    const traceId =
+      getAuthRefreshTraceId(request) ?? createAuthRefreshTraceId();
+    const startedAt = Date.now();
+    logAuthRefresh(
+      traceId,
+      '02 - Controller entered; refresh cookie extraction started',
+      startedAt,
+    );
     const refreshToken = this.cookieService.getRefresh(request);
+    logAuthRefresh(
+      traceId,
+      `03 - Refresh cookie extraction completed; token received: ${Boolean(refreshToken)}`,
+      startedAt,
+    );
     if (!refreshToken) {
       throw new UnauthorizedException('Refresh token is required');
     }
 
-    const session = await this.authService.refresh(refreshToken);
+    logAuthRefresh(traceId, '04 - Auth service refresh started', startedAt);
+    const session = await this.authService.refresh(refreshToken, traceId);
+    logAuthRefresh(traceId, '25 - Auth service refresh completed', startedAt);
+    logAuthRefresh(traceId, '26 - Cookie setting started', startedAt);
     this.cookieService.set(response, session.tokens);
-    return session.user;
+    logAuthRefresh(traceId, '27 - Cookie setting completed', startedAt);
+    logAuthRefresh(traceId, '28 - Response value returned from controller', startedAt);
+    return { user: session.user };
+  }
+
+  @Get('me')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(AccessTokenGuard)
+  async me(
+    @Req() request: AuthenticatedRequest,
+  ): Promise<{ user: SignupResponse }> {
+    const user = await this.authService.getCurrentUser(
+      request.user.sub,
+      request.user.activeCompanyId,
+      request.user.activeGroupId,
+    );
+    return { user };
+  }
+
+  @Post('onboarding/complete')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(AccessTokenGuard)
+  completeCompanySetup(
+    @Req() request: AuthenticatedRequest,
+  ): Promise<{ hasCompletedCompanySetup: boolean }> {
+    return this.authService.completeCompanySetup(request.user.sub);
   }
 
   @Post('logout')
@@ -140,14 +186,14 @@ export class AuthController {
     @Body() body: AcceptInviteDto,
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
-  ) {
+  ): Promise<{ user: SignupResponse }> {
     const session = await this.authService.acceptInvite(
       body.token,
       body.password,
       this.getSessionMetadata(request),
     );
     this.cookieService.set(response, session.tokens);
-    return session.user;
+    return { user: session.user };
   }
 
   @Post('forgot-password')
@@ -175,14 +221,15 @@ export class AuthController {
     @Body() body: UpdatePasswordDto,
     @Req() request: AuthenticatedRequest,
     @Res({ passthrough: true }) response: Response,
-  ): Promise<SignupResponse> {
+  ): Promise<{ user: SignupResponse }> {
     const session = await this.authService.updatePassword(
       request.user.sub,
       body,
       this.getSessionMetadata(request),
+      request.user.activeCompanyId,
     );
     this.cookieService.set(response, session.tokens);
-    return session.user;
+    return { user: session.user };
   }
 
   private getSessionMetadata(request: Request) {

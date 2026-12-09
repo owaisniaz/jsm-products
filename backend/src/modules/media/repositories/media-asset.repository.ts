@@ -10,7 +10,7 @@ import {
 
 export interface CreatePendingMediaAssetData {
   companyId: Types.ObjectId | null;
-  uploadedBy: Types.ObjectId;
+  uploadedBy: Types.ObjectId | null;
   provider: string;
   storageKey: string;
   mimeType: string;
@@ -31,7 +31,7 @@ export class MediaAssetRepository {
   ): Promise<MediaAssetDocument> {
     const [asset] = await this.model.create(
       [data],
-      session ? { session } : undefined,
+      session ? { session } : {},
     );
     return asset;
   }
@@ -55,6 +55,25 @@ export class MediaAssetRepository {
       { new: true, runValidators: true, ...(session ? { session } : {}) },
     );
     return query.exec();
+  }
+
+  claimSignupPending(
+    assetId: string,
+    userId: Types.ObjectId,
+    session?: ClientSession,
+  ): Promise<MediaAssetDocument | null> {
+    return this.model
+      .findOneAndUpdate(
+        {
+          _id: assetId,
+          purpose: 'SIGNUP_AVATAR',
+          status: 'PENDING',
+          uploadedBy: null,
+        },
+        { $set: { uploadedBy: userId, status: 'ACTIVE' } },
+        { new: true, runValidators: true, ...(session ? { session } : {}) },
+      )
+      .exec();
   }
 
   markDeleted(

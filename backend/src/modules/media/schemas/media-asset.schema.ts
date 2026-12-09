@@ -4,6 +4,7 @@ import type { HydratedDocument } from 'mongoose';
 
 export const MEDIA_ASSET_PURPOSES = [
   'USER_AVATAR',
+  'SIGNUP_AVATAR',
   'EMPLOYEE_PICTURE',
   'COMPANY_LOGO',
   'DOCUMENT',
@@ -20,8 +21,8 @@ export class MediaAsset {
   @Prop({ type: Types.ObjectId, ref: 'Company', default: null, index: true })
   companyId: Types.ObjectId | null;
 
-  @Prop({ type: Types.ObjectId, ref: 'User', required: true, index: true })
-  uploadedBy: Types.ObjectId;
+  @Prop({ type: Types.ObjectId, ref: 'User', default: null, index: true })
+  uploadedBy: Types.ObjectId | null;
 
   @Prop({ type: String, required: true, trim: true })
   provider: string;

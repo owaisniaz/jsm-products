@@ -4,11 +4,29 @@ import { SignInForm } from '@/modules/auth/components/SignInForm'
 
 export function SignInPage() {
   return (
-    <Card className="w-full max-w-md p-7">
-      <h1 className="text-2xl font-semibold tracking-tight text-foreground">Welcome back</h1>
-      <p className="mt-1 mb-6 text-sm text-muted-foreground">Sign in to your workspace.</p>
+    <Card className="auth-enter w-full max-w-[440px] rounded-2xl border-border/80 bg-card/95 p-6 sm:p-9">
+      <div className="mb-7">
+        <p className="mb-3 text-xs font-semibold uppercase tracking-[0.16em] text-primary">
+          Workspace access
+        </p>
+        <h1 className="text-3xl font-semibold tracking-tight text-foreground sm:text-[2rem]">
+          Welcome back
+        </h1>
+        <p className="mt-2 text-sm leading-6 text-muted-foreground">
+          Sign in with your work account to continue.
+        </p>
+      </div>
       <SignInForm />
-      <p className="mt-5 text-center text-sm text-muted-foreground">New here? <Link className="font-semibold text-primary hover:underline" to="/auth/signup">Create an account</Link></p>
+      <div className="my-6 border-t border-border" />
+      <p className="text-center text-sm text-muted-foreground">
+        New to the workspace?{' '}
+        <Link
+          className="rounded-sm font-semibold text-primary underline-offset-4 transition-colors hover:text-primary/80 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          to="/auth/signup"
+        >
+          Create an account
+        </Link>
+      </p>
     </Card>
   )
 }

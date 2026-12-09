@@ -1,4 +1,9 @@
-import axios, { AxiosError, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios'
+import axios, {
+  AxiosError,
+  type AxiosRequestConfig,
+  type AxiosResponse,
+  type InternalAxiosRequestConfig,
+} from 'axios'
 import { AppApiError } from '@/shared/api/api-error'
 
 interface ApiEnvelope<T> {
@@ -64,3 +69,31 @@ axiosInstance.interceptors.response.use(
     })
   },
 )
+
+export const apiClient = {
+  get: async <T>(url: string, config?: AxiosRequestConfig): Promise<T> =>
+    (await axiosInstance.get<T>(url, config)).data,
+  post: async <TResponse, TRequest = unknown>(
+    url: string,
+    data?: TRequest,
+    config?: AxiosRequestConfig,
+  ): Promise<TResponse> =>
+    (await axiosInstance.post<TResponse>(url, data, config)).data,
+  put: async <TResponse, TRequest = unknown>(
+    url: string,
+    data?: TRequest,
+    config?: AxiosRequestConfig,
+  ): Promise<TResponse> =>
+    (await axiosInstance.put<TResponse>(url, data, config)).data,
+  patch: async <TResponse, TRequest = unknown>(
+    url: string,
+    data?: TRequest,
+    config?: AxiosRequestConfig,
+  ): Promise<TResponse> =>
+    (await axiosInstance.patch<TResponse>(url, data, config)).data,
+  delete: async <TResponse = void>(
+    url: string,
+    config?: AxiosRequestConfig,
+  ): Promise<TResponse> =>
+    (await axiosInstance.delete<TResponse>(url, config)).data,
+}

@@ -4,11 +4,29 @@ import { SignUpForm } from '@/modules/auth/components/SignUpForm'
 
 export function SignUpPage() {
   return (
-    <Card className="w-full max-w-md p-7">
-      <h1 className="text-2xl font-semibold tracking-tight text-foreground">Create your account</h1>
-      <p className="mt-1 mb-6 text-sm text-muted-foreground">Set up your workspace and continue to company onboarding.</p>
+    <Card className="auth-enter w-full max-w-[440px] rounded-2xl border-border/80 bg-card/95 p-6 sm:p-9">
+      <div className="mb-7">
+        <p className="mb-3 text-xs font-semibold uppercase tracking-[0.16em] text-primary">
+          Get started
+        </p>
+        <h1 className="text-3xl font-semibold tracking-tight text-foreground sm:text-[2rem]">
+          Create your account
+        </h1>
+        <p className="mt-2 text-sm leading-6 text-muted-foreground">
+          Start with your details. You can set up your workspace next.
+        </p>
+      </div>
       <SignUpForm />
-      <p className="mt-5 text-center text-sm text-muted-foreground">Already registered? <Link className="font-semibold text-primary hover:underline" to="/auth/signin">Sign in</Link></p>
+      <div className="my-6 border-t border-border" />
+      <p className="text-center text-sm text-muted-foreground">
+        Already have an account?{' '}
+        <Link
+          className="rounded-sm font-semibold text-primary underline-offset-4 transition-colors hover:text-primary/80 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          to="/auth/signin"
+        >
+          Sign in
+        </Link>
+      </p>
     </Card>
   )
 }

@@ -23,10 +23,23 @@ export class AttendanceLog {
 
   @Prop({
     type: String,
-    enum: ['PRESENT', 'ABSENT', 'LATE', 'ON_LEAVE'],
+    enum: ['PRESENT', 'ABSENT', 'HALF_DAY', 'LATE', 'ON_LEAVE', 'HOLIDAY'],
     default: 'PRESENT',
   })
-  status: 'PRESENT' | 'ABSENT' | 'LATE' | 'ON_LEAVE';
+  status: 'PRESENT' | 'ABSENT' | 'HALF_DAY' | 'LATE' | 'ON_LEAVE' | 'HOLIDAY';
+
+  @Prop({
+    type: String,
+    enum: ['ANNUAL', 'CASUAL', 'SICK', 'UNPAID', null],
+    default: null,
+  })
+  leaveType: 'ANNUAL' | 'CASUAL' | 'SICK' | 'UNPAID' | null;
+
+  @Prop({ type: Number, default: 0, min: 0 })
+  overtimeHours: number;
+
+  @Prop({ type: String, default: '', trim: true })
+  remarks: string;
 }
 
 export const AttendanceLogSchema = SchemaFactory.createForClass(AttendanceLog);

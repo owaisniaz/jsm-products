@@ -1,6 +1,7 @@
 // user.repository.ts
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
+import { Types } from 'mongoose';
 import type { ClientSession, Model } from 'mongoose';
 import {
   User,
@@ -10,12 +11,33 @@ import {
 } from './user.schema.js';
 
 type UserCreate = Pick<User, 'email'> &
-  Partial<Pick<User, 'username' | 'password' | 'photo' | 'passwordHash' | 'status' | 'memberships'>>;
+  Partial<
+    Pick<
+      User,
+      | 'username'
+      | 'password'
+      | 'photo'
+      | 'passwordHash'
+      | 'status'
+      | 'memberships'
+      | 'avatarAssetId'
+      | 'hasCompletedCompanySetup'
+    >
+  >;
 
 type UserListFilter = Partial<Pick<User, 'username' | 'email' | 'isActive'>>;
 
 type UserUpdate = Partial<
-  Pick<User, 'username' | 'email' | 'password' | 'photo' | 'isActive' | 'roles'>
+  Pick<
+    User,
+    | 'username'
+    | 'email'
+    | 'password'
+    | 'photo'
+    | 'isActive'
+    | 'roles'
+    | 'hasCompletedCompanySetup'
+  >
 >;
 
 @Injectable()
@@ -38,14 +60,14 @@ export class UserRepository {
   findByEmail(
     email: string,
     includeDeleted = false,
+    session?: ClientSession,
   ): Promise<UserDocument | null> {
-    return this.userModel
-      .findOne(
-        includeDeleted
-          ? { email: email.trim().toLowerCase() }
-          : { email: email.trim().toLowerCase(), deletedAt: null },
-      )
-      .exec();
+    const query = this.userModel.findOne(
+      includeDeleted
+        ? { email: email.trim().toLowerCase() }
+        : { email: email.trim().toLowerCase(), deletedAt: null },
+    );
+    return (session ? query.session(session) : query).exec();
   }
 
   findByEmailWithPasswordResetOtp(
@@ -208,6 +230,37 @@ export class UserRepository {
     return result.modifiedCount === 1;
   }
 
+  async updateRefreshSessionContext(
+    id: string,
+    jti: string,
+    context: Pick<RefreshSessionData, 'activeCompanyId' | 'activeGroupId'>,
+  ): Promise<boolean> {
+    const result = await this.userModel
+      .updateOne(
+        {
+          _id: id,
+          deletedAt: null,
+          isActive: true,
+          refreshSessions: {
+            $elemMatch: {
+              jti,
+              expiresAt: { $gt: new Date() },
+              revokedAt: null,
+            },
+          },
+        },
+        {
+          $set: {
+            'refreshSessions.$.activeCompanyId': context.activeCompanyId ?? null,
+            'refreshSessions.$.activeGroupId': context.activeGroupId ?? null,
+            'refreshSessions.$.contextVersion': 1,
+          },
+        },
+      )
+      .exec();
+    return result.matchedCount === 1;
+  }
+
   async revokeRefreshSession(
     id: string,
     session: Pick<RefreshSessionData, 'jti' | 'tokenHash'>,
@@ -291,27 +344,42 @@ export class UserRepository {
 
   async createWithSession(
     data: UserCreate,
-    session: ClientSession,
+    session?: ClientSession,
   ): Promise<UserDocument> {
-    const [user] = await this.userModel.create([data], { session });
+    const [user] = await this.userModel.create(
+      [data],
+      session ? { session } : {},
+    );
     return user;
   }
 
   async findByIdWithSession(
     id: string,
-    session: ClientSession,
+    session?: ClientSession,
   ): Promise<UserDocument | null> {
-    return this.userModel.findById(id).session(session).exec();
+    const query = this.userModel.findById(id);
+    return (session ? query.session(session) : query).exec();
   }
 
   async pushMembershipWithSession(
     id: string,
     membership: TenantMembership,
-    session: ClientSession,
+    session?: ClientSession,
   ): Promise<void> {
     await this.userModel
-      .updateOne({ _id: id }, { $push: { memberships: membership } }, { session })
+      .updateOne(
+        { _id: id },
+        { $push: { memberships: membership } },
+        session ? { session } : {},
+      )
       .exec();
+  }
+
+  async deleteById(id: string, session?: ClientSession): Promise<boolean> {
+    const result = await this.userModel
+      .deleteOne({ _id: id }, session ? { session } : {})
+      .exec();
+    return result.deletedCount === 1;
   }
 
   async addMembershipRoles(
@@ -329,9 +397,35 @@ export class UserRepository {
     return result.modifiedCount === 1;
   }
 
+  async replaceMembershipRoles(
+    userId: string,
+    companyId: string,
+    roleIds: string[],
+  ): Promise<boolean> {
+    const result = await this.userModel
+      .updateOne(
+        {
+          _id: userId,
+          deletedAt: null,
+          isActive: true,
+          status: 'ACTIVE',
+          'memberships.companyId': new Types.ObjectId(companyId),
+        },
+        {
+          $set: {
+            'memberships.$.roles': roleIds.map(
+              (roleId) => new Types.ObjectId(roleId),
+            ),
+          },
+        },
+      )
+      .exec();
+    return result.matchedCount === 1;
+  }
+
   async updateById(
     id: string,
-    changes: Partial<Pick<User, 'passwordHash' | 'status'>>,
+    changes: Partial<Pick<User, 'passwordHash' | 'status' | 'hasCompletedCompanySetup'>>,
   ): Promise<UserDocument | null> {
     return this.userModel
       .findByIdAndUpdate(id, { $set: changes }, { new: true, runValidators: true })

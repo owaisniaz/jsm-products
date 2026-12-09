@@ -28,9 +28,9 @@ export function RoleBadge({
     : normalizeRoleName(roleName) ?? (accountType === 'STAFF' ? 'STAFF' : undefined)
   const Icon = role ? ROLE_ICONS[role] : FALLBACK_ROLE_ICON
   const tint =
-    role === 'OWNER'
+    role === 'OWNER' || role === 'SUPER_ADMIN'
       ? 'border-warning/30 bg-warning/10 text-warning'
-      : role === 'MANAGER'
+      : role === 'MANAGER' || role === 'ADMIN'
         ? 'border-primary/30 bg-primary/10 text-primary'
         : role === 'TEAM_LEAD'
           ? 'border-info/30 bg-info/10 text-info'
