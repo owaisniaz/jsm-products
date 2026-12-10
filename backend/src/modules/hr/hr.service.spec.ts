@@ -1,4 +1,4 @@
-import { ForbiddenException } from '@nestjs/common';
+import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { HrService } from './hr.service.js';
 import type { OrganizationFacadeService } from '../organization/organization.facade.js';
 import type { EmployeeRepository } from './employee.repository.js';
@@ -22,6 +22,7 @@ describe('HrService role management', () => {
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
     );
 
     await expect(
@@ -35,6 +36,90 @@ describe('HrService role management', () => {
       'company-id',
     );
     expect(employeeRepository.findByIdInCompany).not.toHaveBeenCalled();
+  });
+
+  describe('HrService employee deactivation', () => {
+    it('deactivates the record and revokes only the target company membership transactionally', async () => {
+      const employeeId = '507f1f77bcf86cd799439011';
+      const companyId = '507f1f77bcf86cd799439012';
+      const userId = '507f1f77bcf86cd799439013';
+      const session = {
+        withTransaction: vi.fn(async (work: () => Promise<unknown>) => work()),
+        endSession: vi.fn(),
+      };
+      const connection = {
+        startSession: vi.fn().mockResolvedValue(session),
+      };
+      const employee = { userId: { toString: () => userId } };
+      const employeeRepository = {
+        findByIdInCompany: vi.fn().mockResolvedValue(employee),
+        deactivateInCompany: vi.fn().mockResolvedValue({ id: employeeId }),
+      };
+      const organizationFacade = {
+        isOwnerOfCompanyScope: vi.fn().mockResolvedValue(false),
+      };
+      const iamFacade = {
+        removeMembershipForCompany: vi.fn().mockResolvedValue(true),
+      };
+      const service = new HrService(
+        connection as never,
+        iamFacade as never,
+        organizationFacade as never,
+        {} as never,
+        employeeRepository as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+      );
+
+      await expect(
+        service.deactivateEmployee(companyId, employeeId),
+      ).resolves.toEqual({ id: employeeId });
+      expect(employeeRepository.deactivateInCompany).toHaveBeenCalledWith(
+        employeeId,
+        companyId,
+        session,
+      );
+      expect(iamFacade.removeMembershipForCompany).toHaveBeenCalledWith(
+        userId,
+        companyId,
+        session,
+      );
+      expect(session.endSession).toHaveBeenCalled();
+    });
+
+    it('does not deactivate a company owner', async () => {
+      const employeeId = '507f1f77bcf86cd799439011';
+      const companyId = '507f1f77bcf86cd799439012';
+      const employeeRepository = {
+        findByIdInCompany: vi.fn().mockResolvedValue({
+          userId: { toString: () => '507f1f77bcf86cd799439013' },
+        }),
+        deactivateInCompany: vi.fn(),
+      };
+      const organizationFacade = {
+        isOwnerOfCompanyScope: vi.fn().mockResolvedValue(true),
+      };
+      const service = new HrService(
+        {} as never,
+        {} as never,
+        organizationFacade as never,
+        {} as never,
+        employeeRepository as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+      );
+
+      await expect(
+        service.deactivateEmployee(companyId, employeeId),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(employeeRepository.deactivateInCompany).not.toHaveBeenCalled();
+    });
   });
 
   it('requires an administrator-selected mapping for legacy leave balances', async () => {
@@ -55,6 +140,7 @@ describe('HrService role management', () => {
       {} as never,
       {} as never,
       employeeRepository as unknown as EmployeeRepository,
+      {} as never,
       {} as never,
       {} as never,
       {} as never,

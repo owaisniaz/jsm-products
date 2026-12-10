@@ -9,10 +9,14 @@ export interface AttendanceData {
   employeeId: string;
   date: Date;
   arrivingTime?: string | null;
+  arrivingAt?: Date | null;
   leftTime?: string | null;
+  leftAt?: Date | null;
   status: AttendanceLog['status'];
   leaveType?: AttendanceLog['leaveType'];
   overtimeHours?: number;
+  overtimeApprovedAt?: Date | null;
+  overtimeApprovedBy?: string | null;
   remarks?: string;
 }
 
@@ -48,6 +52,29 @@ export class AttendanceRepository {
         date: { $gte: startDate, $lte: endDate },
       })
       .sort({ date: 1, employeeId: 1 })
+      .exec();
+  }
+
+  listForEmployeesOnDates(
+    companyId: string,
+    employeeIds: string[],
+    dateKeys: string[],
+  ): Promise<AttendanceLogDocument[]> {
+    if (employeeIds.length === 0 || dateKeys.length === 0) {
+      return Promise.resolve([]);
+    }
+    return this.model
+      .find({
+        companyId: new Types.ObjectId(companyId),
+        employeeId: {
+          $in: employeeIds.map((id) => new Types.ObjectId(id)),
+        },
+        date: {
+          $in: dateKeys.map((dateKey) =>
+            new Date(`${dateKey}T00:00:00.000Z`),
+          ),
+        },
+      })
       .exec();
   }
 
@@ -112,10 +139,16 @@ export class AttendanceRepository {
         employeeId: new Types.ObjectId(entry.employeeId),
         date: entry.date,
         arrivingTime: entry.arrivingTime ?? null,
+        arrivingAt: entry.arrivingAt ?? null,
         leftTime: entry.leftTime ?? null,
+        leftAt: entry.leftAt ?? null,
         status: entry.status,
         leaveType: entry.leaveType ?? null,
         overtimeHours: entry.overtimeHours ?? 0,
+        overtimeApprovedAt: entry.overtimeApprovedAt ?? null,
+        overtimeApprovedBy: entry.overtimeApprovedBy
+          ? new Types.ObjectId(entry.overtimeApprovedBy)
+          : null,
         remarks: entry.remarks ?? '',
       })),
       session ? { session } : {},
@@ -134,10 +167,16 @@ export class AttendanceRepository {
         {
           $set: {
             arrivingTime: entry.arrivingTime ?? null,
+            arrivingAt: entry.arrivingAt ?? null,
             leftTime: entry.leftTime ?? null,
+            leftAt: entry.leftAt ?? null,
             status: entry.status,
             leaveType: entry.leaveType ?? null,
             overtimeHours: entry.overtimeHours ?? 0,
+            overtimeApprovedAt: entry.overtimeApprovedAt ?? null,
+            overtimeApprovedBy: entry.overtimeApprovedBy
+              ? new Types.ObjectId(entry.overtimeApprovedBy)
+              : null,
             remarks: entry.remarks ?? '',
           },
           $setOnInsert: { companyId, employeeId, date: entry.date },

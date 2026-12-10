@@ -69,6 +69,7 @@ describe('CompaniesService', () => {
       companyCode: 'ACME_1',
       groupId: null,
       isActive: false,
+      timeZone: 'UTC',
     });
   });
 
@@ -183,6 +184,22 @@ describe('CompaniesService', () => {
     await expect(
       service.update('owner-id', current._id.toString(), { isActive: false }),
     ).resolves.toEqual(toExpectedResponse(updated));
+  });
+
+  it('updates the company timezone without requiring unrelated changes', async () => {
+    const updated = makeCompanyRecord({ timeZone: 'Asia/Karachi' });
+    repository.update.mockResolvedValue(updated);
+
+    await expect(
+      service.update('owner-id', updated._id.toString(), {
+        timeZone: 'Asia/Karachi',
+      }),
+    ).resolves.toMatchObject({ timeZone: 'Asia/Karachi' });
+    expect(repository.update).toHaveBeenCalledWith(
+      'owner-id',
+      updated._id.toString(),
+      { timeZone: 'Asia/Karachi' },
+    );
   });
 
   it('rejects an empty update body', async () => {
@@ -314,6 +331,7 @@ function makeCompanyRecord(
     groupId: null,
     ownerUserId: new Types.ObjectId(),
     isActive: true,
+    timeZone: 'UTC',
     deletedAt: null,
     createdAt: now,
     updatedAt: now,
@@ -329,6 +347,7 @@ function makeCompanyEntity(): CompanyEntity {
     groupId: null,
     ownerUserId: new Types.ObjectId(),
     isActive: false,
+    timeZone: 'UTC',
     deletedAt: null,
     createdAt: now,
     updatedAt: now,
@@ -354,6 +373,7 @@ function toExpectedResponse(
   companyCode: string;
   groupId: string | null;
   isActive: boolean;
+  timeZone: string;
   createdAt: Date;
   updatedAt: Date;
 } {
@@ -363,6 +383,7 @@ function toExpectedResponse(
     companyCode: company.companyCode,
     groupId: company.groupId?.toString() ?? null,
     isActive: company.isActive,
+    timeZone: company.timeZone,
     createdAt: company.createdAt,
     updatedAt: company.updatedAt,
   };

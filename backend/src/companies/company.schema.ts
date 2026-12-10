@@ -30,6 +30,9 @@ export class Company {
   @Prop({ type: Types.ObjectId, ref: 'User', required: true })
   ownerUserId!: Types.ObjectId;
 
+  @Prop({ type: String, required: true, default: 'UTC', trim: true })
+  timeZone!: string;
+
   @Prop({ type: Boolean, default: true })
   isActive!: boolean;
 

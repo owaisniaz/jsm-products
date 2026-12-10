@@ -12,6 +12,7 @@ import { IamFacadeService } from '../iam/iam.facade.js';
 import { OrganizationFacadeService } from '../organization/organization.facade.js';
 import { TokenService } from '../../auth/token.service.js';
 import { EmployeeRepository } from './employee.repository.js';
+import { HrShiftRepository } from './hr-shift.repository.js';
 import { AttendanceRepository } from './attendance.repository.js';
 import { MediaFacadeService } from '../media/media-facade.service.js';
 import type {
@@ -33,6 +34,7 @@ export class HrService {
     private readonly organizationFacade: OrganizationFacadeService,
     private readonly policyRepository: CompanyHrPolicyRepository,
     private readonly employeeRepository: EmployeeRepository,
+    private readonly shiftRepository: HrShiftRepository,
     private readonly attendanceRepository: AttendanceRepository,
     private readonly mediaFacade: MediaFacadeService,
     private readonly tokenService: TokenService,
@@ -44,6 +46,15 @@ export class HrService {
     activeCompanyId: string,
     data: CreateEmployeeDto,
   ): Promise<{ id: string }> {
+    if (data.shiftId) {
+      const shift = await this.shiftRepository.findByIdInCompany(
+        data.shiftId,
+        activeCompanyId,
+      );
+      if (!shift || !shift.isActive) {
+        throw new NotFoundException('Active shift not found in company');
+      }
+    }
     if (
       data.reportingManagerId &&
       !(await this.employeeRepository.findByIdInCompany(
@@ -121,6 +132,8 @@ export class HrService {
         nic: data.nic,
         phoneNumber: data.phoneNumber,
         dateOfBirth: data.dateOfBirth,
+        department: data.department ?? null,
+        shiftId: data.shiftId ? new Types.ObjectId(data.shiftId) : null,
         employmentType,
         joiningDate,
         probationEndDate,
@@ -179,6 +192,15 @@ export class HrService {
     ) {
       throw new NotFoundException('Reporting manager not found in company');
     }
+    if (data.shiftId) {
+      const shift = await this.shiftRepository.findByIdInCompany(
+        data.shiftId,
+        companyId,
+      );
+      if (!shift || !shift.isActive) {
+        throw new NotFoundException('Active shift not found in company');
+      }
+    }
     if (data.pictureAssetId) {
       await this.mediaFacade.commitAsset(
         data.pictureAssetId,
@@ -189,6 +211,7 @@ export class HrService {
     }
     const {
       reportingManagerId,
+      shiftId,
       pictureAssetId,
       ...otherUpdates
     } = data;
@@ -198,6 +221,9 @@ export class HrService {
         reportingManagerId: reportingManagerId
           ? new Types.ObjectId(reportingManagerId)
           : null,
+      }),
+      ...(shiftId !== undefined && {
+        shiftId: shiftId ? new Types.ObjectId(shiftId) : null,
       }),
       ...(pictureAssetId !== undefined && {
         pictureAssetId: pictureAssetId
@@ -212,6 +238,49 @@ export class HrService {
     );
     if (!employee) throw new NotFoundException('Employee not found in company');
     return employee;
+  }
+
+  async deactivateEmployee(companyId: string, employeeId: string) {
+    if (!Types.ObjectId.isValid(employeeId)) {
+      throw new NotFoundException('Employee not found in company');
+    }
+    const employee = await this.employeeRepository.findByIdInCompany(
+      employeeId,
+      companyId,
+    );
+    if (!employee) throw new NotFoundException('Employee not found in company');
+    if (
+      await this.organizationFacade.isOwnerOfCompanyScope(
+        employee.userId.toString(),
+        companyId,
+      )
+    ) {
+      throw new ConflictException(
+        'Company owners cannot be deactivated as employees',
+      );
+    }
+
+    return runInTransaction(this.connection, async (session) => {
+      const deactivated = await this.employeeRepository.deactivateInCompany(
+        employeeId,
+        companyId,
+        session,
+      );
+      if (!deactivated) {
+        throw new NotFoundException('Employee not found in company');
+      }
+      const membershipRemoved = await this.iamFacade.removeMembershipForCompany(
+        employee.userId.toString(),
+        companyId,
+        session,
+      );
+      if (!membershipRemoved) {
+        throw new ConflictException(
+          'Employee company access could not be revoked',
+        );
+      }
+      return deactivated;
+    });
   }
 
   async reviewLegacyLeaveBalances(

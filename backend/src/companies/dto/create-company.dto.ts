@@ -1,5 +1,6 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
+import { isValidTimeZone } from '../../common/timezone.util.js';
 
 export const CreateCompanySchema = z
   .object({
@@ -11,6 +12,9 @@ export const CreateCompanySchema = z
       .regex(/^[A-Z0-9_-]{4,20}$/),
     groupId: z.string().trim().nullable().optional(),
     isActive: z.boolean().optional(),
+    timeZone: z.string().trim().min(1).max(100).refine(isValidTimeZone, {
+      message: 'A valid IANA timezone is required',
+    }).optional(),
   })
   .strict();
 

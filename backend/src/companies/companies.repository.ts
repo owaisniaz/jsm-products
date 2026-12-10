@@ -16,10 +16,10 @@ type ActiveCompanyFilter = {
 };
 
 export type CreateCompanyData = Pick<Company, 'name' | 'companyCode'> &
-  Partial<Pick<Company, 'groupId' | 'isActive'>>;
+  Partial<Pick<Company, 'groupId' | 'isActive' | 'timeZone'>>;
 
 export type UpdateCompanyData = Partial<
-  Pick<Company, 'name' | 'groupId' | 'isActive'>
+  Pick<Company, 'name' | 'groupId' | 'isActive' | 'timeZone'>
 >;
 
 export interface CompanyListOptions {
@@ -39,6 +39,7 @@ export type CompanyRecord = Pick<
   | 'groupId'
   | 'ownerUserId'
   | 'isActive'
+  | 'timeZone'
   | 'deletedAt'
   | 'createdAt'
   | 'updatedAt'

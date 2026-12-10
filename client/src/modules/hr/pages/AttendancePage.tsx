@@ -1,8 +1,9 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMemo, useState } from 'react'
 import { useForm } from 'react-hook-form'
+import { z } from 'zod'
 import { useAuthStore } from '@/modules/auth/store/useAuthStore'
-import type { HrEmployee } from '@/modules/hr/api/hr.api'
+import type { EmployeeOption } from '@/modules/hr/api/hr.api'
 import {
   useAttendanceQuery,
   useHrEmployeesQuery,
@@ -10,10 +11,13 @@ import {
   useUpsertAttendanceMutation,
 } from '@/modules/hr/hooks/useHr'
 import { HrLoading, HrPage, HrQueryError } from '@/modules/hr/components/hr-ui'
+import { RHFInput } from '@/shared/components/form/rhf-input'
+import {
+  HrSelectField,
+  HrTextareaField,
+} from '@/modules/hr/components/hr-form-fields'
 import { Button } from '@/shared/components/ui/button'
 import { Card } from '@/shared/components/ui/card'
-import { Input } from '@/shared/components/ui/input'
-import { z } from 'zod'
 
 const attendanceFormSchema = z.object({
   employeeId: z.string().min(1, 'Select an employee'),
@@ -27,8 +31,8 @@ const attendanceFormSchema = z.object({
 
 type AttendanceFormValues = z.infer<typeof attendanceFormSchema>
 
-function employeeId(employee: HrEmployee): string {
-  return employee.id ?? employee._id ?? ''
+function employeeId(employee: EmployeeOption): string {
+  return employee.id
 }
 
 function monthStart(date: Date): string {
@@ -91,7 +95,11 @@ export function AttendancePage() {
         </div>
       </div>
       {canManage && !selfOnly && (
-        <AttendanceEntryForm employees={employees.data ?? []} />
+        <AttendanceEntryForm
+          employees={employees.data ?? []}
+          employeesLoading={employees.isLoading}
+          employeesError={Boolean(employees.error)}
+        />
       )}
       {!selfOnly && employees.error && (
         <HrQueryError
@@ -197,8 +205,17 @@ export function AttendancePage() {
   )
 }
 
-function AttendanceEntryForm({ employees }: { employees: HrEmployee[] }) {
+function AttendanceEntryForm({
+  employees,
+  employeesLoading,
+  employeesError,
+}: {
+  employees: EmployeeOption[]
+  employeesLoading: boolean
+  employeesError: boolean
+}) {
   const mutation = useUpsertAttendanceMutation()
+  const [defaultDate] = useState(() => new Date().toISOString().slice(0, 10))
   const form = useForm<
     z.input<typeof attendanceFormSchema>,
     unknown,
@@ -207,7 +224,7 @@ function AttendanceEntryForm({ employees }: { employees: HrEmployee[] }) {
     resolver: zodResolver(attendanceFormSchema),
     defaultValues: {
       employeeId: '',
-      date: new Date().toISOString().slice(0, 10),
+      date: defaultDate,
       status: 'PRESENT',
       arrivingTime: '',
       leftTime: '',
@@ -233,70 +250,109 @@ function AttendanceEntryForm({ employees }: { employees: HrEmployee[] }) {
     })
   }
 
+  const employeeOptions = employees
+    .map((employee) => ({
+      value: employeeId(employee),
+      label: `${employee.fullName} · ${employee.employeeCode}`,
+    }))
+    .filter((employee) => employee.value)
+  const employeeDescription = employeesLoading
+    ? 'Loading employee options...'
+    : employeesError
+      ? 'Employee options are unavailable. Retry loading employees to continue.'
+      : employeeOptions.length === 0
+        ? 'No employees are available in this company.'
+        : undefined
+
   return (
     <Card className="p-5">
       <h2 className="mb-4 font-semibold">Record a day</h2>
       <form className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4" onSubmit={form.handleSubmit(submit)}>
-        <label className="space-y-1.5 text-sm font-medium">
-          Employee
-          <select
-            className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm font-normal"
-            {...form.register('employeeId')}
-          >
-            <option value="">Select employee</option>
-            {employees.map((employee) => (
-              <option key={employeeId(employee)} value={employeeId(employee)}>
-                {employee.fullName} · {employee.employeeCode}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="space-y-1.5 text-sm font-medium">
-          Date
-          <Input type="date" {...form.register('date')} />
-        </label>
-        <label className="space-y-1.5 text-sm font-medium">
-          Status
-          <select
-            className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm font-normal"
-            {...form.register('status')}
-          >
-            <option value="PRESENT">Present</option>
-            <option value="LATE">Late</option>
-            <option value="HALF_DAY">Half day</option>
-            <option value="ABSENT">Absent</option>
-            <option value="HOLIDAY">Holiday</option>
-          </select>
-        </label>
-        <label className="space-y-1.5 text-sm font-medium">
-          Overtime hours
-          <Input
-            type="number"
-            min="0"
-            max="24"
-            step="0.25"
-            {...form.register('overtimeHours', { valueAsNumber: true })}
+        <HrSelectField
+          control={form.control}
+          name="employeeId"
+          label="Employee"
+          placeholder={employeesLoading ? 'Loading employees...' : 'Select employee'}
+          options={employeeOptions}
+          description={employeeDescription}
+          disabled={
+            mutation.isPending ||
+            employeesLoading ||
+            employeesError ||
+            employeeOptions.length === 0
+          }
+        />
+        <RHFInput
+          control={form.control}
+          name="date"
+          label="Date"
+          type="date"
+          disabled={mutation.isPending}
+        />
+        <HrSelectField
+          control={form.control}
+          name="status"
+          label="Status"
+          placeholder="Select attendance status"
+          disabled={mutation.isPending}
+          options={[
+            { value: 'PRESENT', label: 'Present' },
+            { value: 'LATE', label: 'Late' },
+            { value: 'HALF_DAY', label: 'Half day' },
+            { value: 'ABSENT', label: 'Absent' },
+            { value: 'HOLIDAY', label: 'Holiday' },
+          ]}
+        />
+        <RHFInput
+          control={form.control}
+          name="overtimeHours"
+          label="Approved overtime hours"
+          type="number"
+          min="0"
+          max="24"
+          step="0.25"
+          valueAsNumber
+          disabled={mutation.isPending}
+        />
+        <RHFInput
+          control={form.control}
+          name="arrivingTime"
+          label="Arrival time"
+          type="time"
+          disabled={mutation.isPending}
+        />
+        <RHFInput
+          control={form.control}
+          name="leftTime"
+          label="Leaving time"
+          type="time"
+          disabled={mutation.isPending}
+        />
+        <div className="sm:col-span-2">
+          <HrTextareaField
+            control={form.control}
+            name="remarks"
+            label="Remarks"
+            maxLength={1000}
+            disabled={mutation.isPending}
           />
-        </label>
-        <label className="space-y-1.5 text-sm font-medium">
-          Arrival time
-          <Input type="time" {...form.register('arrivingTime')} />
-        </label>
-        <label className="space-y-1.5 text-sm font-medium">
-          Leaving time
-          <Input type="time" {...form.register('leftTime')} />
-        </label>
-        <label className="space-y-1.5 text-sm font-medium sm:col-span-2">
-          Remarks
-          <Input {...form.register('remarks')} />
-        </label>
+        </div>
         <div className="flex items-end sm:col-span-2 lg:col-span-4">
           {mutation.error && (
             <p className="mr-auto text-sm text-destructive" role="alert">
               {mutation.error.message}
             </p>
           )}
-          <Button type="submit" className="ml-auto" disabled={mutation.isPending || employees.length === 0}>
+          <Button
+            type="submit"
+            className="ml-auto"
+            disabled={
+              mutation.isPending ||
+              employeesLoading ||
+              employeesError ||
+              employeeOptions.length === 0
+            }
+          >
             {mutation.isPending ? 'Saving...' : 'Save attendance'}
           </Button>
         </div>

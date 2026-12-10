@@ -94,6 +94,9 @@ export class Employee {
   @Prop({ required: true, trim: true })
   fullName: string;
 
+  @Prop({ type: String, default: null, trim: true, maxlength: 100 })
+  department: string | null;
+
   @Prop({ required: true, trim: true })
   nic: string;
 
@@ -114,6 +117,9 @@ export class Employee {
 
   @Prop({ type: Types.ObjectId, ref: 'Employee', default: null, index: true })
   reportingManagerId: Types.ObjectId | null;
+
+  @Prop({ type: Types.ObjectId, ref: 'HrShift', default: null, index: true })
+  shiftId: Types.ObjectId | null;
 
   @Prop({
     type: String,
@@ -157,3 +163,5 @@ export const EmployeeSchema = SchemaFactory.createForClass(Employee);
 EmployeeSchema.index({ companyId: 1, userId: 1 }, { unique: true });
 EmployeeSchema.index({ companyId: 1, employeeCode: 1 }, { unique: true });
 EmployeeSchema.index({ companyId: 1, nic: 1 }, { unique: true });
+EmployeeSchema.index({ companyId: 1, isActive: 1, fullName: 1 });
+EmployeeSchema.index({ companyId: 1, isActive: 1, department: 1 });

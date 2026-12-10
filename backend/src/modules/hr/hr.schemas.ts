@@ -10,6 +10,8 @@ export const CreateEmployeeSchema = z.object({
   dateOfBirth: z.coerce.date(),
   pictureAssetId: z.string().regex(/^[a-f\d]{24}$/i).optional(),
   designation: z.string().trim().optional(),
+  department: z.string().trim().max(100).nullable().optional(),
+  shiftId: z.string().regex(/^[a-f\d]{24}$/i).nullable().optional(),
   reportingManagerId: z.string().trim().optional(),
   roleIds: z.array(z.string().regex(/^[a-f\d]{24}$/i)).default([]),
   employmentType: z.enum(['PROBATION', 'PERMANENT', 'DAILY_WAGE']).optional(),
@@ -32,12 +34,15 @@ export const CreateEmployeeSchema = z.object({
 export class CreateEmployeeDto extends createZodDto(CreateEmployeeSchema) {}
 
 export const UpdateEmployeeSchema = z.object({
+  employeeCode: z.string().trim().min(1).max(50).optional(),
   fullName: z.string().trim().min(2).max(100).optional(),
   nic: z.string().trim().min(3).max(50).optional(),
   phoneNumber: z.string().trim().min(5).max(30).optional(),
   dateOfBirth: z.coerce.date().optional(),
   pictureAssetId: z.string().regex(/^[a-f\d]{24}$/).nullable().optional(),
   designation: z.string().trim().min(2).max(100).optional(),
+  department: z.string().trim().max(100).nullable().optional(),
+  shiftId: z.string().regex(/^[a-f\d]{24}$/).nullable().optional(),
   reportingManagerId: z.string().regex(/^[a-f\d]{24}$/).nullable().optional(),
   compensation: z.object({
     monthlySalary: z.number().min(0),
@@ -57,6 +62,101 @@ export const UpdateEmployeeSchema = z.object({
 });
 
 export class UpdateEmployeeDto extends createZodDto(UpdateEmployeeSchema) {}
+
+const EmployeeFiltersSchema = z.object({
+  employmentType: z.union([
+    z.enum(['PROBATION', 'PERMANENT', 'DAILY_WAGE']),
+    z.array(z.enum(['PROBATION', 'PERMANENT', 'DAILY_WAGE'])).min(1),
+  ]).optional(),
+  shiftId: z.union([
+    z.string().regex(/^[a-f\d]{24}$/i),
+    z.array(z.string().regex(/^[a-f\d]{24}$/i)).min(1),
+  ]).optional(),
+  department: z.string().trim().max(100).optional(),
+  status: z.union([
+    z.enum(['active', 'inactive', 'all']),
+    z.array(z.enum(['active', 'inactive', 'all'])).min(1),
+  ]).optional(),
+}).strict();
+
+export const EmployeeListQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).max(1_000_000).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(10),
+  search: z.string().trim().max(200).optional(),
+  sortBy: z.enum([
+    'fullName',
+    'employeeCode',
+    'email',
+    'department',
+    'designation',
+    'employmentType',
+    'joiningDate',
+  ]).default('fullName'),
+  sortOrder: z.enum(['asc', 'desc']).default('asc'),
+  filters: z.string().optional().transform((value, context) => {
+    if (value === undefined || value === '') return {};
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(value);
+    } catch {
+      context.addIssue({
+        code: 'custom',
+        message: 'Filters must be a JSON object',
+      });
+      return {};
+    }
+    const result = EmployeeFiltersSchema.safeParse(parsed);
+    if (!result.success) {
+      for (const issue of result.error.issues) {
+        context.addIssue({
+          code: 'custom',
+          message: issue.message,
+          path: ['filters', ...issue.path],
+        });
+      }
+      return {};
+    }
+    return result.data;
+  }),
+}).strict();
+
+export class EmployeeListQueryDto extends createZodDto(EmployeeListQuerySchema) {}
+
+const HrShiftFieldsSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+  endTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+  breakDurationMinutes: z.number().int().min(0).max(1439),
+  workingDays: z.array(z.number().int().min(0).max(6)).min(1).max(7),
+  gracePeriodMinutes: z.number().int().min(0).max(1440),
+  isActive: z.boolean().default(true),
+}).strict();
+
+export const CreateHrShiftSchema = HrShiftFieldsSchema
+  .refine((value) => value.startTime !== value.endTime, {
+    message: 'Shift start and end times must be different',
+    path: ['endTime'],
+  })
+  .refine((value) => {
+    const [startHour, startMinute] = value.startTime.split(':').map(Number);
+    const [endHour, endMinute] = value.endTime.split(':').map(Number);
+    const duration =
+      (endHour * 60 + endMinute - (startHour * 60 + startMinute) + 1440) %
+      1440;
+    return value.breakDurationMinutes < duration;
+  }, {
+    message: 'Break duration must be shorter than the shift',
+    path: ['breakDurationMinutes'],
+  })
+  .refine(
+    (value) => new Set(value.workingDays).size === value.workingDays.length,
+    {
+      message: 'Working days must not contain duplicates',
+      path: ['workingDays'],
+    },
+  );
+
+export class CreateHrShiftDto extends createZodDto(CreateHrShiftSchema) {}
 
 export const ReviewLegacyLeaveBalancesSchema = z.object({
   annual: z.number().min(0),

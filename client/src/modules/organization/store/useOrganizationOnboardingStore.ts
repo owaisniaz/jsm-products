@@ -6,6 +6,7 @@ import type { ManagementMode } from '@/modules/organization/schemas/organization
 interface CompanyDraft {
   name: string
   companyCode: string
+  timeZone: string
 }
 
 interface OrganizationOnboardingState {
@@ -28,7 +29,7 @@ const initialDraft = {
   group: null,
   groupNameDraft: '',
   company: null,
-  companyDraft: { name: '', companyCode: '' },
+  companyDraft: { name: '', companyCode: '', timeZone: 'UTC' },
   management: null,
 }
 
@@ -50,7 +51,8 @@ export const useOrganizationOnboardingStore = create<OrganizationOnboardingState
       setCompanyDraft: (companyDraft) =>
         set((state) =>
           state.companyDraft.name === companyDraft.name &&
-          state.companyDraft.companyCode === companyDraft.companyCode
+          state.companyDraft.companyCode === companyDraft.companyCode &&
+          state.companyDraft.timeZone === companyDraft.timeZone
             ? state
             : { companyDraft },
         ),
@@ -66,6 +68,7 @@ export const useOrganizationOnboardingStore = create<OrganizationOnboardingState
           companyDraft: {
             name: company.name,
             companyCode: company.companyCode,
+            timeZone: company.timeZone,
           },
           management: company.groupId
             ? 'group'

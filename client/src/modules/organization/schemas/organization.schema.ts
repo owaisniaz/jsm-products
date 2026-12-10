@@ -7,6 +7,7 @@ export const groupSchema = z.object({
 export const companySchema = z.object({
   name: z.string().trim().min(2).max(100),
   companyCode: z.string().trim().toUpperCase().regex(/^[A-Z0-9_-]{4,20}$/),
+  timeZone: z.string().trim().min(1).max(100).default('UTC'),
 })
 
 export const managementSchema = z.object({

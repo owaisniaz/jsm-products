@@ -18,8 +18,14 @@ export class AttendanceLog {
   @Prop({ type: String, default: null })
   arrivingTime: string | null;
 
+  @Prop({ type: Date, default: null })
+  arrivingAt: Date | null;
+
   @Prop({ type: String, default: null })
   leftTime: string | null;
+
+  @Prop({ type: Date, default: null })
+  leftAt: Date | null;
 
   @Prop({
     type: String,
@@ -37,6 +43,12 @@ export class AttendanceLog {
 
   @Prop({ type: Number, default: 0, min: 0 })
   overtimeHours: number;
+
+  @Prop({ type: Date, default: null })
+  overtimeApprovedAt: Date | null;
+
+  @Prop({ type: Types.ObjectId, ref: 'User', default: null })
+  overtimeApprovedBy: Types.ObjectId | null;
 
   @Prop({ type: String, default: '', trim: true })
   remarks: string;

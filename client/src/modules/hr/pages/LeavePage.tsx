@@ -14,9 +14,13 @@ import {
   type LeaveRequestFormValues,
 } from '@/modules/hr/schemas/hr.schemas'
 import { HrLoading, HrPage, HrQueryError } from '@/modules/hr/components/hr-ui'
+import { RHFInput } from '@/shared/components/form/rhf-input'
+import {
+  HrSelectField,
+  HrTextareaField,
+} from '@/modules/hr/components/hr-form-fields'
 import { Button } from '@/shared/components/ui/button'
 import { Card } from '@/shared/components/ui/card'
-import { Input } from '@/shared/components/ui/input'
 
 function requestId(request: LeaveRequest): string {
   return request.id ?? request._id ?? ''
@@ -90,39 +94,42 @@ function LeaveRequestForm() {
         onSubmit={form.handleSubmit(submit)}
         aria-busy={mutation.isPending}
       >
-        <label className="space-y-1.5 text-sm font-medium">
-          Leave type
-          <select
-            className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm font-normal"
-            {...form.register('leaveType')}
-          >
-            <option value="ANNUAL">Annual</option>
-            <option value="CASUAL">Casual</option>
-            <option value="SICK">Sick</option>
-            <option value="UNPAID">Unpaid</option>
-          </select>
-        </label>
-        <label className="space-y-1.5 text-sm font-medium">
-          Start date
-          <Input type="date" {...form.register('startDate')} />
-        </label>
-        <label className="space-y-1.5 text-sm font-medium">
-          End date
-          <Input type="date" {...form.register('endDate')} />
-        </label>
-        <label className="space-y-1.5 text-sm font-medium sm:col-span-2 lg:col-span-4">
-          Reason
-          <textarea
-            className="min-h-24 w-full rounded-md border border-input bg-background px-3 py-2 text-sm outline-none focus:border-ring focus:ring-2 focus:ring-ring/20"
+        <HrSelectField
+          control={form.control}
+          name="leaveType"
+          label="Leave type"
+          placeholder="Select leave type"
+          disabled={mutation.isPending}
+          options={[
+            { value: 'ANNUAL', label: 'Annual' },
+            { value: 'CASUAL', label: 'Casual' },
+            { value: 'SICK', label: 'Sick' },
+            { value: 'UNPAID', label: 'Unpaid' },
+          ]}
+        />
+        <RHFInput
+          control={form.control}
+          name="startDate"
+          label="Start date"
+          type="date"
+          disabled={mutation.isPending}
+        />
+        <RHFInput
+          control={form.control}
+          name="endDate"
+          label="End date"
+          type="date"
+          disabled={mutation.isPending}
+        />
+        <div className="sm:col-span-2 lg:col-span-4">
+          <HrTextareaField
+            control={form.control}
+            name="reason"
+            label="Reason"
             maxLength={1000}
-            {...form.register('reason')}
+            disabled={mutation.isPending}
           />
-        </label>
-        {form.formState.errors.endDate && (
-          <p className="text-sm text-destructive sm:col-span-2 lg:col-span-4" role="alert">
-            {form.formState.errors.endDate.message}
-          </p>
-        )}
+        </div>
         {mutation.error && (
           <p className="text-sm text-destructive sm:col-span-2 lg:col-span-4" role="alert">
             {mutation.error.message}

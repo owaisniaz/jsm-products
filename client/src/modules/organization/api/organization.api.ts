@@ -12,6 +12,7 @@ export interface Company {
   companyCode: string
   groupId: string | null
   isActive: boolean
+  timeZone: string
   createdAt: string
   updatedAt: string
 }
@@ -210,11 +211,19 @@ export const organizationApi = {
     apiClient.post<Company, CompanyValues & { groupId: string | null; isActive: boolean }>('/companies', {
       name: values.name,
       companyCode: values.companyCode,
+      timeZone: values.timeZone,
       groupId,
       isActive: true,
     }),
   updateCompanyGroup: (companyId: string, groupId: string | null) =>
     apiClient.patch<Company, { groupId: string | null }>(`/companies/${companyId}`, { groupId }),
+  getCompany: (companyId: string) =>
+    apiClient.get<Company>(`/companies/${companyId}`),
+  updateCompanyTimeZone: (companyId: string, timeZone: string) =>
+    apiClient.patch<Company, { timeZone: string }>(
+      `/companies/${companyId}`,
+      { timeZone },
+    ),
   listCompanies: (options: ListOptions = {}) =>
     apiClient.get<CompanyList>(`/companies${queryString(options)}`),
   listCompaniesForGroup: (groupId: string) =>

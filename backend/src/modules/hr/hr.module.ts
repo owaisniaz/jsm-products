@@ -8,7 +8,9 @@ import { AttendanceLog, AttendanceLogSchema } from './schemas/attendance-log.sch
 import { CompanyHrPolicy, CompanyHrPolicySchema } from './schemas/company-hr-policy.schema.js';
 import { LeaveRequest, LeaveRequestSchema } from './schemas/leave-request.schema.js';
 import { Payslip, PayslipSchema } from './schemas/payslip.schema.js';
+import { HrShift, HrShiftSchema } from './schemas/hr-shift.schema.js';
 import { EmployeeRepository } from './employee.repository.js';
+import { HrShiftRepository } from './hr-shift.repository.js';
 import { AttendanceRepository } from './attendance.repository.js';
 import { CompanyHrPolicyRepository } from './company-hr-policy.repository.js';
 import { LeaveRequestRepository } from './leave-request.repository.js';
@@ -26,6 +28,7 @@ import { EmployeeInviteListener } from './employee-invite.listener.js';
       { name: CompanyHrPolicy.name, schema: CompanyHrPolicySchema },
       { name: LeaveRequest.name, schema: LeaveRequestSchema },
       { name: Payslip.name, schema: PayslipSchema },
+      { name: HrShift.name, schema: HrShiftSchema },
     ]),
     AuthSecurityModule,
     IamModule,
@@ -34,6 +37,7 @@ import { EmployeeInviteListener } from './employee-invite.listener.js';
   controllers: [HrController],
   providers: [
     EmployeeRepository,
+    HrShiftRepository,
     AttendanceRepository,
     CompanyHrPolicyRepository,
     LeaveRequestRepository,

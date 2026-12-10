@@ -56,7 +56,7 @@ export function CompanyOnboardingPage() {
   useEffect(() => setGroupNameDraft(groupName), [groupName, setGroupNameDraft])
   useEffect(() => {
     if (selectedGroup && selectedGroup.id !== group?.id) {
-      setCompanyDraft({ name: '', companyCode: '' })
+      setCompanyDraft({ name: '', companyCode: '', timeZone: 'UTC' })
       setGroup(selectedGroup)
     }
   }, [group?.id, selectedGroup, setCompanyDraft, setGroup])
@@ -83,7 +83,7 @@ export function CompanyOnboardingPage() {
             variant={setupType === 'group' ? 'primary' : 'secondary'}
             aria-pressed={setupType === 'group'}
             onClick={() => {
-              if (setupType !== 'group') setCompanyDraft({ name: '', companyCode: '' })
+              if (setupType !== 'group') setCompanyDraft({ name: '', companyCode: '', timeZone: 'UTC' })
               setSetupType('group')
             }}
           >
@@ -94,7 +94,7 @@ export function CompanyOnboardingPage() {
             variant={setupType === 'company' ? 'primary' : 'secondary'}
             aria-pressed={setupType === 'company'}
             onClick={() => {
-              if (setupType !== 'company') setCompanyDraft({ name: '', companyCode: '' })
+              if (setupType !== 'company') setCompanyDraft({ name: '', companyCode: '', timeZone: 'UTC' })
               setSetupType('company')
             }}
           >

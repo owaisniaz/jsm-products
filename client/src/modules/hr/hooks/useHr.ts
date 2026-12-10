@@ -4,11 +4,14 @@ import { hrApi } from '@/modules/hr/api/hr.api'
 import type {
   AttendanceInput,
   CreateEmployeeInput,
+  HrShiftInput,
   HrPolicyInput,
   LegacyLeaveBalancesInput,
   LeaveStatus,
   UpdateEmployeeInput,
 } from '@/modules/hr/api/hr.api'
+import type { PaginationParams } from '@/shared/lib/pagination/pagination.types'
+import { usePaginatedDataQuery } from '@/shared/hooks/useDataTable'
 
 function useCompanyId(): string | null {
   return useAuthStore((state) =>
@@ -22,6 +25,8 @@ export function hrQueryKeys(companyId: string | null) {
   return {
     all: ['tenant', companyId, 'hr'] as const,
     employees: ['tenant', companyId, 'hr', 'employees'] as const,
+    employeeOptions: ['tenant', companyId, 'hr', 'employee-options'] as const,
+    shifts: ['tenant', companyId, 'hr', 'shifts'] as const,
     policy: ['tenant', companyId, 'hr', 'policy'] as const,
     attendance: ['tenant', companyId, 'hr', 'attendance'] as const,
     myAttendance: ['tenant', companyId, 'hr', 'attendance', 'me'] as const,
@@ -35,10 +40,43 @@ export function hrQueryKeys(companyId: string | null) {
 export function useHrEmployeesQuery(enabled = true) {
   const companyId = useCompanyId()
   return useQuery({
+    queryKey: hrQueryKeys(companyId).employeeOptions,
+    queryFn: hrApi.listEmployeeOptions,
+    enabled: Boolean(companyId && enabled),
+  })
+}
+
+export function useHrEmployeesPageQuery(
+  params: PaginationParams,
+  enabled = true,
+) {
+  const companyId = useCompanyId()
+  return usePaginatedDataQuery({
     queryKey: hrQueryKeys(companyId).employees,
+    params,
     queryFn: hrApi.listEmployees,
     enabled: Boolean(companyId && enabled),
   })
+}
+
+export function useHrShiftsQuery(activeOnly = true) {
+  const companyId = useCompanyId()
+  return useQuery({
+    queryKey: [...hrQueryKeys(companyId).shifts, activeOnly],
+    queryFn: () => hrApi.listShifts(activeOnly),
+    enabled: Boolean(companyId),
+  })
+}
+
+function invalidateEmployeeData(companyId: string | null, queryClient: ReturnType<typeof useQueryClient>) {
+  return Promise.all([
+    queryClient.invalidateQueries({
+      queryKey: hrQueryKeys(companyId).employees,
+    }),
+    queryClient.invalidateQueries({
+      queryKey: hrQueryKeys(companyId).employeeOptions,
+    }),
+  ])
 }
 
 export function useCreateEmployeeMutation() {
@@ -46,10 +84,7 @@ export function useCreateEmployeeMutation() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (input: CreateEmployeeInput) => hrApi.createEmployee(input),
-    onSuccess: () =>
-      queryClient.invalidateQueries({
-        queryKey: hrQueryKeys(companyId).employees,
-      }),
+    onSuccess: () => invalidateEmployeeData(companyId, queryClient),
   })
 }
 
@@ -64,10 +99,43 @@ export function useUpdateEmployeeMutation() {
       id: string
       input: UpdateEmployeeInput
     }) => hrApi.updateEmployee(id, input),
+    onSuccess: () => invalidateEmployeeData(companyId, queryClient),
+  })
+}
+
+export function useDeactivateEmployeeMutation() {
+  const companyId = useCompanyId()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => hrApi.deactivateEmployee(id),
+    onSuccess: () => invalidateEmployeeData(companyId, queryClient),
+  })
+}
+
+export function useCreateHrShiftMutation() {
+  const companyId = useCompanyId()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (input: HrShiftInput) => hrApi.createShift(input),
     onSuccess: () =>
-      queryClient.invalidateQueries({
-        queryKey: hrQueryKeys(companyId).employees,
-      }),
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: hrQueryKeys(companyId).shifts }),
+        queryClient.invalidateQueries({ queryKey: hrQueryKeys(companyId).employees }),
+      ]),
+  })
+}
+
+export function useUpdateHrShiftMutation() {
+  const companyId = useCompanyId()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string; input: HrShiftInput }) =>
+      hrApi.updateShift(id, input),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: hrQueryKeys(companyId).shifts }),
+        queryClient.invalidateQueries({ queryKey: hrQueryKeys(companyId).employees }),
+      ]),
   })
 }
 

@@ -93,6 +93,18 @@ export class IamFacadeService {
     );
   }
 
+  removeMembershipForCompany(
+    userId: string,
+    companyId: string,
+    session?: ClientSession,
+  ): Promise<boolean> {
+    return this.userRepository.removeMembershipForCompany(
+      userId,
+      companyId,
+      session,
+    );
+  }
+
   async acceptInvite(
     userId: string,
     password: string,

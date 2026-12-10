@@ -18,6 +18,7 @@ export interface CompanyResponse {
   companyCode: string;
   groupId: string | null;
   isActive: boolean;
+  timeZone: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -64,6 +65,7 @@ export class CompaniesService {
       companyCode: data.companyCode,
       groupId,
       ...(data.isActive !== undefined && { isActive: data.isActive }),
+      timeZone: data.timeZone ?? 'UTC',
     });
 
     return this.toCompanyResponse(company);
@@ -160,6 +162,9 @@ export class CompaniesService {
     }
     if (changes.isActive !== undefined) {
       updateData.isActive = changes.isActive;
+    }
+    if (changes.timeZone !== undefined) {
+      updateData.timeZone = changes.timeZone;
     }
 
     const company = await this.companiesRepository.update(
@@ -274,6 +279,7 @@ export class CompaniesService {
       companyCode: company.companyCode,
       groupId: company.groupId?.toString() ?? null,
       isActive: company.isActive,
+      timeZone: company.timeZone ?? 'UTC',
       createdAt: company.createdAt,
       updatedAt: company.updatedAt,
     };

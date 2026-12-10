@@ -423,6 +423,26 @@ export class UserRepository {
     return result.matchedCount === 1;
   }
 
+  async removeMembershipForCompany(
+    userId: string,
+    companyId: string,
+    session?: ClientSession,
+  ): Promise<boolean> {
+    const companyObjectId = new Types.ObjectId(companyId);
+    const result = await this.userModel
+      .updateOne(
+        {
+          _id: new Types.ObjectId(userId),
+          deletedAt: null,
+          'memberships.companyId': companyObjectId,
+        },
+        { $pull: { memberships: { companyId: companyObjectId } } },
+        session ? { session } : {},
+      )
+      .exec();
+    return result.modifiedCount === 1;
+  }
+
   async updateById(
     id: string,
     changes: Partial<Pick<User, 'passwordHash' | 'status' | 'hasCompletedCompanySetup'>>,

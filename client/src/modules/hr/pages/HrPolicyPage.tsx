@@ -2,10 +2,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { Plus, Trash2 } from 'lucide-react'
 import { useEffect } from 'react'
 import { useFieldArray, useForm } from 'react-hook-form'
-import type {
-  InputHTMLAttributes,
-} from 'react'
-import type { UseFormRegisterReturn } from 'react-hook-form'
+import { useAuthStore } from '@/modules/auth/store/useAuthStore'
 import type { PolicyFormValues } from '@/modules/hr/schemas/hr.schemas'
 import { policyFormSchema } from '@/modules/hr/schemas/hr.schemas'
 import {
@@ -13,9 +10,12 @@ import {
   useUpdateHrPolicyMutation,
 } from '@/modules/hr/hooks/useHr'
 import { HrLoading, HrPage, HrQueryError } from '@/modules/hr/components/hr-ui'
+import { HrCheckboxField } from '@/modules/hr/components/hr-form-fields'
+import { RHFInput } from '@/shared/components/form/rhf-input'
 import { Button } from '@/shared/components/ui/button'
 import { Card } from '@/shared/components/ui/card'
-import { Input } from '@/shared/components/ui/input'
+import { CompanyTimezoneForm } from '@/modules/hr/components/CompanyTimezoneForm'
+import { ShiftManagementCard } from '@/modules/hr/components/ShiftManagementCard'
 
 const weekDays = [
   { value: 0, label: 'Sunday' },
@@ -48,6 +48,7 @@ function dateInputValue(value: string): string {
 }
 
 export function HrPolicyPage() {
+  const identityRole = useAuthStore((state) => state.identityRole)
   const policy = useHrPolicyQuery()
   const update = useUpdateHrPolicyMutation()
   const form = useForm<PolicyFormValues>({
@@ -108,75 +109,37 @@ export function HrPolicyPage() {
     update.mutate(values)
   }
 
-  function toggleWeekDay(day: number, checked: boolean) {
-    const selected = form.getValues('weeklyOffDays')
-    form.setValue(
-      'weeklyOffDays',
-      checked ? [...selected, day].sort() : selected.filter((item) => item !== day),
-      { shouldDirty: true, shouldValidate: true },
-    )
-  }
-
   return (
     <HrPage
       title="HR policy"
       description="Set the working calendar, leave balances, probation rules, and effective-dated seasonal shift and overtime policies."
     >
       <form className="space-y-5" onSubmit={form.handleSubmit(submit)}>
+        {identityRole === 'SUPER_ADMIN' && <CompanyTimezoneForm />}
+        <ShiftManagementCard />
         <Card className="p-5">
           <h2 className="font-semibold">Work schedule</h2>
           <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <NumberField
-              label="Working days per month"
-              min={1}
-              max={31}
-              register={form.register('workingDaysPerMonth', { valueAsNumber: true })}
-            />
-            <NumberField
-              label="Standard shift hours"
-              min={1}
-              max={24}
-              step="0.5"
-              register={form.register('standardShiftHours', { valueAsNumber: true })}
-            />
-            <NumberField
-              label="Default overtime multiplier"
-              min={0}
-              max={10}
-              step="0.1"
-              register={form.register('defaultOvertimeMultiplier', { valueAsNumber: true })}
-            />
-            <NumberField
-              label="Late grace (minutes)"
-              min={0}
-              max={1440}
-              register={form.register('graceLateMinutes', { valueAsNumber: true })}
-            />
+            <RHFInput control={form.control} name="workingDaysPerMonth" label="Working days per month" type="number" min="1" max="31" valueAsNumber disabled={update.isPending} />
+            <RHFInput control={form.control} name="standardShiftHours" label="Standard shift hours" type="number" min="1" max="24" step="0.5" valueAsNumber disabled={update.isPending} />
+            <RHFInput control={form.control} name="defaultOvertimeMultiplier" label="Default overtime multiplier" type="number" min="0" max="10" step="0.1" valueAsNumber disabled={update.isPending} />
+            <RHFInput control={form.control} name="graceLateMinutes" label="Late grace (minutes)" type="number" min="0" max="1440" valueAsNumber disabled={update.isPending} />
           </div>
           <fieldset className="mt-5">
             <legend className="text-sm font-medium">Weekly off-days</legend>
             <div className="mt-2 flex flex-wrap gap-2">
-              {weekDays.map((day) => {
-                const checked = form.watch('weeklyOffDays').includes(day.value)
-                return (
-                  <label
-                    key={day.value}
-                    className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-md border px-3 text-sm transition-colors ${
-                      checked
-                        ? 'border-primary/30 bg-accent text-accent-foreground'
-                        : 'border-border text-muted-foreground hover:bg-muted/50'
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={(event) => toggleWeekDay(day.value, event.target.checked)}
-                      className="h-4 w-4 accent-primary"
-                    />
-                    {day.label}
-                  </label>
-                )
-              })}
+              {weekDays.map((day) => (
+                <HrCheckboxField
+                  key={day.value}
+                  control={form.control}
+                  name="weeklyOffDays"
+                  id={`weekly-off-day-${day.value}`}
+                  checkedValue={day.value}
+                  label={day.label}
+                  variant="chip"
+                  disabled={update.isPending}
+                />
+              ))}
             </div>
           </fieldset>
         </Card>
@@ -184,33 +147,16 @@ export function HrPolicyPage() {
         <Card className="p-5">
           <h2 className="font-semibold">Probation and leave</h2>
           <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <NumberField
-              label="Probation days"
-              min={0}
-              max={365}
-              register={form.register('defaultProbationDays', { valueAsNumber: true })}
-            />
-            <NumberField
-              label="Annual leave quota"
-              min={0}
-              register={form.register('defaultQuotas.annual', { valueAsNumber: true })}
-            />
-            <NumberField
-              label="Casual leave quota"
-              min={0}
-              register={form.register('defaultQuotas.casual', { valueAsNumber: true })}
-            />
-            <NumberField
-              label="Sick leave quota"
-              min={0}
-              register={form.register('defaultQuotas.sick', { valueAsNumber: true })}
-            />
+            <RHFInput control={form.control} name="defaultProbationDays" label="Probation days" type="number" min="0" max="365" valueAsNumber disabled={update.isPending} />
+            <RHFInput control={form.control} name="defaultQuotas.annual" label="Annual leave quota" type="number" min="0" valueAsNumber disabled={update.isPending} />
+            <RHFInput control={form.control} name="defaultQuotas.casual" label="Casual leave quota" type="number" min="0" valueAsNumber disabled={update.isPending} />
+            <RHFInput control={form.control} name="defaultQuotas.sick" label="Sick leave quota" type="number" min="0" valueAsNumber disabled={update.isPending} />
           </div>
           <div className="mt-4 flex flex-wrap gap-x-6 gap-y-3">
-            <CheckboxField label="Allow casual leave during probation" {...form.register('allowCasualLeaveInProbation')} />
-            <CheckboxField label="Allow sick leave during probation" {...form.register('allowSickLeaveInProbation')} />
-            <CheckboxField label="Allow negative paid leave balances" {...form.register('allowNegativeLeaveBalance')} />
-            <CheckboxField label="Apply sandwich rule to weekly off-days" {...form.register('applySandwichRule')} />
+            <HrCheckboxField control={form.control} name="allowCasualLeaveInProbation" label="Allow casual leave during probation" disabled={update.isPending} />
+            <HrCheckboxField control={form.control} name="allowSickLeaveInProbation" label="Allow sick leave during probation" disabled={update.isPending} />
+            <HrCheckboxField control={form.control} name="allowNegativeLeaveBalance" label="Allow negative paid leave balances" disabled={update.isPending} />
+            <HrCheckboxField control={form.control} name="applySandwichRule" label="Apply sandwich rule to weekly off-days" disabled={update.isPending} />
           </div>
           <p className="mt-3 text-xs leading-5 text-muted-foreground">
             Public holidays remain paid. The sandwich rule applies only when explicitly enabled.
@@ -229,6 +175,7 @@ export function HrPolicyPage() {
               type="button"
               variant="secondary"
               className="gap-2"
+              disabled={update.isPending}
               onClick={() => overrides.append({
                 name: '',
                 startDate: '',
@@ -243,29 +190,18 @@ export function HrPolicyPage() {
           <div className="mt-4 space-y-3">
             {overrides.fields.map((field, index) => (
               <div key={field.id} className="grid gap-3 rounded-md border border-border p-3 sm:grid-cols-2 lg:grid-cols-6">
-                <TextField label="Name" {...form.register(`scheduleOverrides.${index}.name`)} />
-                <TextField label="Starts" type="date" {...form.register(`scheduleOverrides.${index}.startDate`)} />
-                <TextField label="Ends" type="date" {...form.register(`scheduleOverrides.${index}.endDate`)} />
-                <NumberField
-                  label="Shift hours"
-                  min={1}
-                  max={24}
-                  step="0.5"
-                  register={form.register(`scheduleOverrides.${index}.standardShiftHours`, { valueAsNumber: true })}
-                />
-                <NumberField
-                  label="OT multiplier"
-                  min={0}
-                  max={10}
-                  step="0.1"
-                  register={form.register(`scheduleOverrides.${index}.overtimeMultiplier`, { valueAsNumber: true })}
-                />
+                <RHFInput control={form.control} name={`scheduleOverrides.${index}.name`} label="Name" disabled={update.isPending} />
+                <RHFInput control={form.control} name={`scheduleOverrides.${index}.startDate`} label="Starts" type="date" disabled={update.isPending} />
+                <RHFInput control={form.control} name={`scheduleOverrides.${index}.endDate`} label="Ends" type="date" disabled={update.isPending} />
+                <RHFInput control={form.control} name={`scheduleOverrides.${index}.standardShiftHours`} label="Shift hours" type="number" min="1" max="24" step="0.5" valueAsNumber disabled={update.isPending} />
+                <RHFInput control={form.control} name={`scheduleOverrides.${index}.overtimeMultiplier`} label="OT multiplier" type="number" min="0" max="10" step="0.1" valueAsNumber disabled={update.isPending} />
                 <div className="flex items-end">
                   <Button
                     type="button"
                     variant="secondary"
                     className="w-full gap-2"
                     aria-label={`Remove ${field.name || 'schedule'} override`}
+                    disabled={update.isPending}
                     onClick={() => overrides.remove(index)}
                   >
                     <Trash2 aria-hidden="true" size={15} /> Remove
@@ -293,6 +229,7 @@ export function HrPolicyPage() {
               type="button"
               variant="secondary"
               className="gap-2"
+              disabled={update.isPending}
               onClick={() => holidays.append({ date: '', name: '' })}
             >
               <Plus aria-hidden="true" size={16} /> Add holiday
@@ -301,13 +238,14 @@ export function HrPolicyPage() {
           <div className="mt-4 space-y-3">
             {holidays.fields.map((field, index) => (
               <div key={field.id} className="grid gap-3 sm:grid-cols-[1fr_2fr_auto]">
-                <TextField label="Date" type="date" {...form.register(`publicHolidays.${index}.date`)} />
-                <TextField label="Holiday name" {...form.register(`publicHolidays.${index}.name`)} />
+                <RHFInput control={form.control} name={`publicHolidays.${index}.date`} label="Date" type="date" disabled={update.isPending} />
+                <RHFInput control={form.control} name={`publicHolidays.${index}.name`} label="Holiday name" disabled={update.isPending} />
                 <div className="flex items-end">
                   <Button
                     type="button"
                     variant="secondary"
                     aria-label={`Remove ${field.name || 'holiday'}`}
+                    disabled={update.isPending}
                     onClick={() => holidays.remove(index)}
                   >
                     <Trash2 aria-hidden="true" size={15} />
@@ -335,57 +273,5 @@ export function HrPolicyPage() {
         </div>
       </form>
     </HrPage>
-  )
-}
-
-function NumberField({
-  label,
-  register,
-  min,
-  max,
-  step,
-}: {
-  label: string
-  register: UseFormRegisterReturn
-  min?: number
-  max?: number
-  step?: string
-}) {
-  return (
-    <label className="space-y-1.5 text-sm font-medium">
-      {label}
-      <Input
-        type="number"
-        min={min}
-        max={max}
-        step={step}
-        {...register}
-      />
-    </label>
-  )
-}
-
-function TextField({
-  label,
-  type = 'text',
-  ...props
-}: InputHTMLAttributes<HTMLInputElement> & { label: string }) {
-  return (
-    <label className="space-y-1.5 text-sm font-medium">
-      {label}
-      <Input type={type} {...props} />
-    </label>
-  )
-}
-
-function CheckboxField({
-  label,
-  ...props
-}: InputHTMLAttributes<HTMLInputElement> & { label: string }) {
-  return (
-    <label className="inline-flex items-center gap-2 text-sm text-foreground">
-      <input type="checkbox" className="h-4 w-4 accent-primary" {...props} />
-      {label}
-    </label>
   )
 }

@@ -1,4 +1,8 @@
 import { apiClient } from '@/shared/api/axios-instance'
+import type {
+  PaginatedResponse,
+  PaginationParams,
+} from '@/shared/lib/pagination/pagination.types'
 
 export type EmploymentType = 'PROBATION' | 'PERMANENT' | 'DAILY_WAGE'
 export type LeaveType = 'ANNUAL' | 'CASUAL' | 'SICK' | 'UNPAID'
@@ -25,10 +29,16 @@ export interface HrEmployee {
   userId: string
   employeeCode: string
   fullName: string
+  email?: string | null
+  department?: string | null
   nic: string
   phoneNumber: string
   dateOfBirth: string
   designation: string
+  reportingManagerId?: string | null
+  reportingManagerName?: string | null
+  shiftId?: string | null
+  shift?: HrShift | null
   employmentType: EmploymentType
   joiningDate: string
   probationEndDate: string | null
@@ -51,6 +61,72 @@ export interface HrEmployee {
     bonus?: number
   }
   legacyLeavesReviewedAt?: string | null
+  isActive?: boolean
+  pictureUrl?: string
+}
+
+export type EmployeeAttendanceStatus =
+  | 'PRESENT'
+  | 'ABSENT'
+  | 'HALF_DAY'
+  | 'LATE'
+  | 'ON_LEAVE'
+  | 'HOLIDAY'
+  | 'WEEKLY_OFF'
+  | 'NOT_CHECKED_IN'
+  | 'NOT_SCHEDULED'
+  | 'CHECKED_OUT'
+
+export interface EmployeeAttendanceSummary {
+  date: string
+  timeZone: string
+  arrivingAt: string | null
+  leftAt: string | null
+  status: EmployeeAttendanceStatus
+  lateMinutes: number | null
+  actualWorkMinutes: number | null
+  calculatedOvertimeMinutes: number | null
+  approvedOvertimeMinutes: number
+  recordedOvertimeMinutes: number
+}
+
+export interface EmployeeListItem extends HrEmployee {
+  id: string
+  userId: string
+  email: string | null
+  department: string | null
+  reportingManagerName: string | null
+  shift: HrShift | null
+  isActive: boolean
+  todayAttendance: EmployeeAttendanceSummary
+}
+
+export interface HrShift {
+  id: string
+  companyId: string
+  name: string
+  startTime: string
+  endTime: string
+  breakDurationMinutes: number
+  workingDays: number[]
+  gracePeriodMinutes: number
+  isActive: boolean
+}
+
+export interface HrShiftInput {
+  name: string
+  startTime: string
+  endTime: string
+  breakDurationMinutes: number
+  workingDays: number[]
+  gracePeriodMinutes: number
+  isActive: boolean
+}
+
+export interface EmployeeOption {
+  id: string
+  fullName: string
+  employeeCode: string
 }
 
 export interface AttendanceRecord {
@@ -63,6 +139,8 @@ export interface AttendanceRecord {
   status: AttendanceStatus
   leaveType: LeaveType | null
   overtimeHours: number
+  arrivingAt?: string | null
+  leftAt?: string | null
   remarks: string
 }
 
@@ -135,6 +213,8 @@ export interface CreateEmployeeInput {
   phoneNumber: string
   dateOfBirth: string
   designation?: string
+  department?: string | null
+  shiftId?: string | null
   employmentType: EmploymentType
   joiningDate: string
   compensation: EmployeeCompensation
@@ -142,12 +222,15 @@ export interface CreateEmployeeInput {
 }
 
 export interface UpdateEmployeeInput {
+  employeeCode?: string
   fullName?: string
   nic?: string
   phoneNumber?: string
   dateOfBirth?: string
   pictureAssetId?: string | null
   designation?: string
+  department?: string | null
+  shiftId?: string | null
   reportingManagerId?: string | null
   compensation?: EmployeeCompensation
   policyOverrides?: HrEmployee['policyOverrides']
@@ -176,8 +259,33 @@ function dateQuery(start: string, end: string): string {
   return `?${params.toString()}`
 }
 
+function employeePageQuery(params: PaginationParams): string {
+  const search = new URLSearchParams({
+    page: String(params.page),
+    limit: String(params.limit),
+  })
+  if (params.search) search.set('search', params.search)
+  if (params.sortBy) search.set('sortBy', params.sortBy)
+  if (params.sortOrder) search.set('sortOrder', params.sortOrder)
+  if (params.filters && Object.keys(params.filters).length) {
+    search.set('filters', JSON.stringify(params.filters))
+  }
+  return `/hr/employees?${search.toString()}`
+}
+
 export const hrApi = {
-  listEmployees: () => apiClient.get<HrEmployee[]>('/hr/employees'),
+  listEmployees: (params: PaginationParams) =>
+    apiClient.get<PaginatedResponse<EmployeeListItem>>(employeePageQuery(params)),
+  listEmployeeOptions: () =>
+    apiClient.get<EmployeeOption[]>('/hr/employees/options'),
+  deactivateEmployee: (id: string) =>
+    apiClient.delete<HrEmployee>(`/hr/employees/${id}`),
+  listShifts: (activeOnly = true) =>
+    apiClient.get<HrShift[]>(`/hr/shifts?activeOnly=${activeOnly}`),
+  createShift: (input: HrShiftInput) =>
+    apiClient.post<HrShift, HrShiftInput>('/hr/shifts', input),
+  updateShift: (id: string, input: HrShiftInput) =>
+    apiClient.put<HrShift, HrShiftInput>(`/hr/shifts/${id}`, input),
   createEmployee: (input: CreateEmployeeInput) =>
     apiClient.post<{ id: string }, CreateEmployeeInput>('/hr/employees', input),
   updateEmployee: (id: string, input: UpdateEmployeeInput) =>

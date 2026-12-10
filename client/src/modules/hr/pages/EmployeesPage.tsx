@@ -1,189 +1,290 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { Download } from 'lucide-react'
 import { useForm } from 'react-hook-form'
 import type { z } from 'zod'
-import type { ReactNode } from 'react'
 import { useAuthStore } from '@/modules/auth/store/useAuthStore'
-import type { HrEmployee } from '@/modules/hr/api/hr.api'
+import type { EmployeeListItem } from '@/modules/hr/api/hr.api'
+import { EmployeeFormDialog } from '@/modules/hr/components/EmployeeFormDialog'
+import { createEmployeeColumns } from '@/modules/hr/components/employee-columns'
 import {
-  useCreateEmployeeMutation,
-  useHrEmployeesQuery,
+  useDeactivateEmployeeMutation,
+  useHrEmployeesPageQuery,
+  useHrShiftsQuery,
   useReviewLegacyLeaveBalancesMutation,
-  useUpdateEmployeeMutation,
 } from '@/modules/hr/hooks/useHr'
+import { useDataTable } from '@/shared/hooks/useDataTable'
+import { DataTable } from '@/shared/components/data-table'
+import type {
+  DataTableBulkAction,
+  DataTableFilterField,
+} from '@/shared/components/data-table'
 import {
-  createEmployeeFormSchema,
-  type CreateEmployeeFormValues,
-  updateEmployeeFormSchema,
-  type UpdateEmployeeFormValues,
   legacyLeaveReviewFormSchema,
   type LegacyLeaveReviewFormValues,
 } from '@/modules/hr/schemas/hr.schemas'
-import { HrLoading, HrPage, HrQueryError } from '@/modules/hr/components/hr-ui'
+import { HrPage } from '@/modules/hr/components/hr-ui'
+import { RHFInput } from '@/shared/components/form/rhf-input'
 import { Button } from '@/shared/components/ui/button'
-import { Card } from '@/shared/components/ui/card'
-import { Input } from '@/shared/components/ui/input'
-import { Label } from '@/shared/components/ui/label'
-
-const fieldClass = 'space-y-1.5'
+import {
+  Dialog,
+  DialogCloseButton,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/shared/components/ui/dialog'
 
 export function EmployeesPage() {
-  const employees = useHrEmployeesQuery()
+  const table = useDataTable(10, [{ id: 'status', value: 'active' }])
+  const employees = useHrEmployeesPageQuery(table.request)
+  const shifts = useHrShiftsQuery(false)
   const identityRole = useAuthStore((state) => state.identityRole)
   const permissions = useAuthStore((state) => state.permissions)
   const canCreate =
     identityRole === 'SUPER_ADMIN' || permissions.includes('employee:create')
-  const [formOpen, setFormOpen] = useState(false)
+  const deactivate = useDeactivateEmployeeMutation()
+  const [dialog, setDialog] = useState<
+    { mode: 'create' } | { mode: 'edit'; employee: EmployeeListItem } | null
+  >(null)
+  const [deactivateTarget, setDeactivateTarget] =
+    useState<EmployeeListItem | null>(null)
+  const [reviewTarget, setReviewTarget] = useState<EmployeeListItem | null>(null)
+  const columns = useMemo(
+    () =>
+      createEmployeeColumns({
+        canManage: canCreate,
+        onEdit: (employee) => setDialog({ mode: 'edit', employee }),
+        onDeactivate: (employee) => {
+          deactivate.reset()
+          setDeactivateTarget(employee)
+        },
+        onReviewLeave: (employee) => setReviewTarget(employee),
+      }),
+    [canCreate, deactivate],
+  )
+  const pagination = table.pagination
+  const onPaginationChange = table.onPaginationChange
 
+  useEffect(() => {
+    const totalPages = employees.data?.meta.totalPages
+    if (
+      totalPages !== undefined &&
+      pagination.pageIndex + 1 > Math.max(totalPages, 1)
+    ) {
+      onPaginationChange({
+        ...pagination,
+        pageIndex: Math.max(totalPages - 1, 0),
+      })
+    }
+  }, [
+    employees.data?.meta.totalPages,
+    onPaginationChange,
+    pagination,
+  ])
+
+  const filterFields = useMemo<DataTableFilterField<EmployeeListItem>[]>(
+    () => [
+      {
+        id: 'employmentType',
+        label: 'Employment type',
+        options: [
+          { value: 'PROBATION', label: 'Probation' },
+          { value: 'PERMANENT', label: 'Permanent' },
+          { value: 'DAILY_WAGE', label: 'Daily wage' },
+        ],
+      },
+      {
+        id: 'status',
+        label: 'Status',
+        allValue: 'all',
+        options: [
+          { value: 'active', label: 'Active' },
+          { value: 'inactive', label: 'Inactive' },
+          { value: 'all', label: 'All statuses' },
+        ],
+      },
+      {
+        id: 'shiftId',
+        label: 'Shift',
+        options: (shifts.data ?? []).map((shift) => ({
+          value: shift.id,
+          label: shift.name,
+        })),
+      },
+    ],
+    [shifts.data],
+  )
+  const bulkActions = useMemo<DataTableBulkAction<EmployeeListItem>[]>(
+    () => [{
+      label: 'Export selected',
+      icon: Download,
+      onClick: (employees) => exportEmployeesCsv(employees),
+    }],
+    [],
+  )
   return (
     <HrPage
       title="People"
-      description="Manage employee records, employment details, and compensation for the active company."
+      description="Search and manage company employees with server-calculated attendance summaries."
     >
-      {canCreate && (
-        <div className="flex justify-end">
-          <Button type="button" onClick={() => setFormOpen((open) => !open)}>
-            {formOpen ? 'Close form' : 'Add employee'}
+      <DataTable
+        columns={columns}
+        data={employees.data?.data ?? []}
+        state={table.state}
+        onPaginationChange={table.onPaginationChange}
+        onSortingChange={table.onSortingChange}
+        onColumnFiltersChange={table.onColumnFiltersChange}
+        onGlobalFilterChange={table.onGlobalFilterChange}
+        onColumnVisibilityChange={table.onColumnVisibilityChange}
+        onRowSelectionChange={table.onRowSelectionChange}
+        manualPagination
+        manualSorting
+        manualFiltering
+        enableMultiSort={false}
+        pageCount={employees.data?.meta.totalPages ?? 0}
+        totalRows={employees.data?.meta.totalRecords}
+        isLoading={employees.isLoading}
+        isFetching={employees.isFetching}
+        error={employees.error}
+        onRetry={() => void employees.refetch()}
+        onRefresh={() => void employees.refetch()}
+        filterFields={filterFields}
+        enableRowSelection
+        bulkActions={bulkActions}
+        rightActions={canCreate && (
+          <Button type="button" onClick={() => setDialog({ mode: 'create' })}>
+            Add employee
           </Button>
-        </div>
+        )}
+        onResetFilters={() =>
+          table.onColumnFiltersChange([{ id: 'status', value: 'all' }])
+        }
+        getRowId={(employee) => employee.id}
+        emptyTitle="No employees found"
+        emptyDescription="No employees match your search or filters."
+      />
+      {shifts.error && (
+        <p className="text-sm text-destructive" role="alert">
+          Shift filters are unavailable: {shifts.error.message}
+        </p>
       )}
-      {formOpen && canCreate && (
-        <CreateEmployeeForm onCreated={() => setFormOpen(false)} />
-      )}
-      {employees.isLoading ? (
-        <HrLoading label="Loading employees..." />
-      ) : employees.error ? (
-        <HrQueryError
-          message={employees.error.message}
-          onRetry={() => void employees.refetch()}
+      {canCreate && dialog && (
+        <EmployeeFormDialog
+          key={dialog.mode === 'edit'
+            ? `edit-${dialog.employee.id ?? dialog.employee._id ?? dialog.employee.userId}`
+            : 'create'}
+          employee={dialog.mode === 'edit' ? dialog.employee : null}
+          onClose={() => setDialog(null)}
         />
-      ) : employees.data?.length ? (
-        <Card className="overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] text-left text-sm">
-              <thead className="bg-muted/50 text-xs uppercase tracking-wide text-muted-foreground">
-                <tr>
-                  <th className="px-4 py-3 font-medium">Employee</th>
-                  <th className="px-4 py-3 font-medium">Code</th>
-                  <th className="px-4 py-3 font-medium">Designation</th>
-                  <th className="px-4 py-3 font-medium">Employment</th>
-                  <th className="px-4 py-3 text-right font-medium">Salary / rate</th>
-                  {canCreate && <th className="px-4 py-3 text-right font-medium">Manage</th>}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {employees.data.map((employee) => (
-                  <EmployeeRow
-                    key={employee.id ?? employee._id ?? employee.userId}
-                    employee={employee}
-                    canEdit={canCreate}
-                  />
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Card>
-      ) : (
-        <Card className="p-8 text-center">
-          <h2 className="font-medium">No employees yet</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Create an employee record to begin managing your team.
-          </p>
-        </Card>
+      )}
+      {deactivateTarget && (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open && !deactivate.isPending) setDeactivateTarget(null)
+          }}
+        >
+          <DialogContent
+            onEscapeKeyDown={(event) => event.preventDefault()}
+            onInteractOutside={(event) => event.preventDefault()}
+          >
+            <DialogHeader className="pr-10">
+              <DialogTitle>Delete employee?</DialogTitle>
+              <DialogDescription>
+                {deactivateTarget.fullName} will be deactivated and lose access
+                to this company. Attendance, leave, and payroll history will be
+                retained.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogCloseButton
+              disabled={deactivate.isPending}
+              aria-label="Close delete confirmation"
+            />
+            {deactivate.error && (
+              <p className="text-sm text-destructive" role="alert">
+                {deactivate.error.message}
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={deactivate.isPending}
+                onClick={() => setDeactivateTarget(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="danger"
+                disabled={deactivate.isPending}
+                onClick={() =>
+                  deactivate.mutate(deactivateTarget.id, {
+                    onSuccess: () => setDeactivateTarget(null),
+                  })
+                }
+              >
+                {deactivate.isPending ? 'Deleting...' : 'Deactivate employee'}
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
+      {reviewTarget && (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setReviewTarget(null)
+          }}
+        >
+          <DialogContent
+            onEscapeKeyDown={(event) => event.preventDefault()}
+            onInteractOutside={(event) => event.preventDefault()}
+          >
+            <DialogHeader className="pr-10">
+              <DialogTitle>Review leave balances</DialogTitle>
+              <DialogDescription>
+                Confirm the legacy leave balances for {reviewTarget.fullName}.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogCloseButton aria-label="Close leave balance review" />
+            <LegacyLeaveReviewForm
+              employee={reviewTarget}
+              employeeId={reviewTarget.id}
+              onReviewed={() => setReviewTarget(null)}
+            />
+          </DialogContent>
+        </Dialog>
       )}
     </HrPage>
   )
 }
 
-function EmployeeRow({
-  employee,
-  canEdit,
-}: {
-  employee: HrEmployee
-  canEdit: boolean
-}) {
-  const [editing, setEditing] = useState(false)
-  const [reviewingLegacyBalances, setReviewingLegacyBalances] = useState(false)
-  const id = employee.id ?? employee._id ?? ''
-  const needsLegacyReview = Boolean(
-    employee.leaves && !employee.legacyLeavesReviewedAt,
+function exportEmployeesCsv(employees: EmployeeListItem[]) {
+  const columns: Array<[string, (employee: EmployeeListItem) => string]> = [
+    ['Employee ID', (employee) => employee.employeeCode],
+    ['Name', (employee) => employee.fullName],
+    ['Email', (employee) => employee.email ?? ''],
+    ['Department', (employee) => employee.department ?? ''],
+    ['Designation', (employee) => employee.designation],
+    ['Employment type', (employee) => employee.employmentType],
+  ]
+  const escape = (value: string) => `"${value.replaceAll('"', '""')}"`
+  const rows = [
+    columns.map(([label]) => escape(label)).join(','),
+    ...employees.map((employee) =>
+      columns.map(([, getValue]) => escape(getValue(employee))).join(','),
+    ),
+  ]
+  const url = URL.createObjectURL(
+    new Blob([rows.join('\r\n')], { type: 'text/csv;charset=utf-8' }),
   )
-  return (
-    <>
-      <tr>
-        <td className="px-4 py-3">
-          <p className="font-medium text-foreground">{employee.fullName}</p>
-          <p className="mt-0.5 text-xs text-muted-foreground">{employee.phoneNumber}</p>
-        </td>
-        <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
-          {employee.employeeCode}
-        </td>
-        <td className="px-4 py-3 text-muted-foreground">{employee.designation}</td>
-        <td className="px-4 py-3">
-          <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-medium">
-            {employee.employmentType.replace('_', ' ')}
-          </span>
-        </td>
-        <td className="px-4 py-3 text-right tabular-nums">
-          {employee.employmentType === 'DAILY_WAGE'
-            ? `${employee.compensation.dailyWageRate.toLocaleString()} / day`
-            : employee.compensation.monthlySalary.toLocaleString()}
-        </td>
-        {canEdit && (
-          <td className="px-4 py-3 text-right">
-            <div className="flex flex-wrap justify-end gap-2">
-              {needsLegacyReview && (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="h-8 px-3"
-                  onClick={() => {
-                    setEditing(false)
-                    setReviewingLegacyBalances((value) => !value)
-                  }}
-                >
-                  {reviewingLegacyBalances ? 'Close review' : 'Review leave'}
-                </Button>
-              )}
-              <Button
-                type="button"
-                variant="secondary"
-                className="h-8 px-3"
-                onClick={() => {
-                  setReviewingLegacyBalances(false)
-                  setEditing((value) => !value)
-                }}
-              >
-                {editing ? 'Close' : 'Edit'}
-              </Button>
-            </div>
-          </td>
-        )}
-      </tr>
-      {needsLegacyReview && reviewingLegacyBalances && (
-        <tr>
-          <td colSpan={6} className="bg-warning/5 p-4">
-            <LegacyLeaveReviewForm
-              employee={employee}
-              employeeId={id}
-              onReviewed={() => setReviewingLegacyBalances(false)}
-            />
-          </td>
-        </tr>
-      )}
-      {editing && canEdit && (
-        <tr>
-          <td colSpan={6} className="bg-muted/20 p-4">
-            <EditEmployeeForm
-              employee={employee}
-              employeeId={id}
-              onSaved={() => setEditing(false)}
-            />
-          </td>
-        </tr>
-      )}
-    </>
-  )
+  const link = document.createElement('a')
+  link.href = url
+  link.download = 'selected-employees.csv'
+  link.click()
+  URL.revokeObjectURL(url)
 }
 
 function LegacyLeaveReviewForm({
@@ -191,7 +292,7 @@ function LegacyLeaveReviewForm({
   employeeId,
   onReviewed,
 }: {
-  employee: HrEmployee
+  employee: EmployeeListItem
   employeeId: string
   onReviewed: () => void
 }) {
@@ -224,16 +325,37 @@ function LegacyLeaveReviewForm({
         Legacy: annual {employee.leaves?.annual ?? 0}, paid {employee.leaves?.paid ?? 0},
         bonus {employee.leaves?.bonus ?? 0}
       </p>
-      <form className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4" onSubmit={form.handleSubmit(submit)}>
-        <FormField label="Reviewed annual balance" error={form.formState.errors.annual?.message}>
-          <Input type="number" min="0" step="0.5" {...form.register('annual')} />
-        </FormField>
-        <FormField label="Reviewed casual balance" error={form.formState.errors.casual?.message}>
-          <Input type="number" min="0" step="0.5" {...form.register('casual')} />
-        </FormField>
-        <FormField label="Reviewed sick balance" error={form.formState.errors.sick?.message}>
-          <Input type="number" min="0" step="0.5" {...form.register('sick')} />
-        </FormField>
+      <form
+        className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
+        onSubmit={form.handleSubmit(submit)}
+      >
+        <RHFInput
+          control={form.control}
+          name="annual"
+          label="Reviewed annual balance"
+          type="number"
+          min="0"
+          step="0.5"
+          disabled={mutation.isPending}
+        />
+        <RHFInput
+          control={form.control}
+          name="casual"
+          label="Reviewed casual balance"
+          type="number"
+          min="0"
+          step="0.5"
+          disabled={mutation.isPending}
+        />
+        <RHFInput
+          control={form.control}
+          name="sick"
+          label="Reviewed sick balance"
+          type="number"
+          min="0"
+          step="0.5"
+          disabled={mutation.isPending}
+        />
         <div className="flex items-end justify-end">
           <Button type="submit" disabled={mutation.isPending}>
             {mutation.isPending ? 'Saving review...' : 'Confirm balances'}
@@ -246,307 +368,5 @@ function LegacyLeaveReviewForm({
         )}
       </form>
     </div>
-  )
-}
-
-function EditEmployeeForm({
-  employee,
-  employeeId,
-  onSaved,
-}: {
-  employee: HrEmployee
-  employeeId: string
-  onSaved: () => void
-}) {
-  const mutation = useUpdateEmployeeMutation()
-  const form = useForm<
-    z.input<typeof updateEmployeeFormSchema>,
-    unknown,
-    UpdateEmployeeFormValues
-  >({
-    resolver: zodResolver(updateEmployeeFormSchema),
-    defaultValues: {
-      fullName: employee.fullName,
-      designation: employee.designation,
-      monthlySalary: employee.compensation.monthlySalary,
-      dailyWageRate: employee.compensation.dailyWageRate,
-      overtimeEnabled: employee.compensation.overtimeEnabled,
-      overtimeRateType: employee.compensation.overtimeRateType,
-      overtimeRateValue: employee.compensation.overtimeRateValue,
-      workingDaysPerMonth: employee.policyOverrides.workingDaysPerMonth,
-      annual: employee.policyOverrides.annual,
-      casual: employee.policyOverrides.casual,
-      sick: employee.policyOverrides.sick,
-    },
-  })
-
-  function submit(values: UpdateEmployeeFormValues) {
-    mutation.mutate({
-      id: employeeId,
-      input: {
-        fullName: values.fullName,
-        designation: values.designation,
-        compensation: {
-          monthlySalary: values.monthlySalary,
-          dailyWageRate: values.dailyWageRate,
-          overtimeEnabled: values.overtimeEnabled,
-          overtimeRateType: values.overtimeRateType,
-          overtimeRateValue: values.overtimeRateValue,
-        },
-        policyOverrides: {
-          workingDaysPerMonth: values.workingDaysPerMonth,
-          annual: values.annual,
-          casual: values.casual,
-          sick: values.sick,
-        },
-      },
-    }, { onSuccess: onSaved })
-  }
-
-  return (
-    <form className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" onSubmit={form.handleSubmit(submit)}>
-      <FormField label="Full name" error={form.formState.errors.fullName?.message}>
-        <Input {...form.register('fullName')} />
-      </FormField>
-      <FormField label="Designation" error={form.formState.errors.designation?.message}>
-        <Input {...form.register('designation')} />
-      </FormField>
-      <FormField label="Monthly salary" error={form.formState.errors.monthlySalary?.message}>
-        <Input type="number" min="0" step="0.01" {...form.register('monthlySalary', { valueAsNumber: true })} />
-      </FormField>
-      <FormField label="Daily wage rate" error={form.formState.errors.dailyWageRate?.message}>
-        <Input type="number" min="0" step="0.01" {...form.register('dailyWageRate', { valueAsNumber: true })} />
-      </FormField>
-      <FormField label="Working days per month override" error={form.formState.errors.workingDaysPerMonth?.message}>
-        <Input
-          type="number"
-          min="1"
-          max="31"
-          {...form.register('workingDaysPerMonth', {
-            setValueAs: (value: string) => value === '' ? null : Number(value),
-          })}
-        />
-      </FormField>
-      <FormField label="Annual leave quota override" error={form.formState.errors.annual?.message}>
-        <Input type="number" min="0" {...form.register('annual', {
-          setValueAs: (value: string) => value === '' ? null : Number(value),
-        })} />
-      </FormField>
-      <FormField label="Casual leave quota override" error={form.formState.errors.casual?.message}>
-        <Input type="number" min="0" {...form.register('casual', {
-          setValueAs: (value: string) => value === '' ? null : Number(value),
-        })} />
-      </FormField>
-      <FormField label="Sick leave quota override" error={form.formState.errors.sick?.message}>
-        <Input type="number" min="0" {...form.register('sick', {
-          setValueAs: (value: string) => value === '' ? null : Number(value),
-        })} />
-      </FormField>
-      <FormField label="Overtime rate type" error={form.formState.errors.overtimeRateType?.message}>
-        <select className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" {...form.register('overtimeRateType')}>
-          <option value="MULTIPLIER">Policy multiplier</option>
-          <option value="FIXED_HOURLY">Fixed hourly</option>
-        </select>
-      </FormField>
-      <FormField label="Overtime rate value" error={form.formState.errors.overtimeRateValue?.message}>
-        <Input type="number" min="0" step="0.01" {...form.register('overtimeRateValue', {
-          setValueAs: (value: string) => value === '' ? null : Number(value),
-        })} />
-      </FormField>
-      <label className="flex items-center gap-2 self-end text-sm">
-        <input type="checkbox" className="h-4 w-4 accent-primary" {...form.register('overtimeEnabled')} />
-        Overtime enabled
-      </label>
-      <div className="flex items-end justify-end gap-2 sm:col-span-2 lg:col-span-4">
-        {mutation.error && <p className="mr-auto text-sm text-destructive" role="alert">{mutation.error.message}</p>}
-        <Button type="submit" disabled={mutation.isPending}>
-          {mutation.isPending ? 'Saving...' : 'Save employee'}
-        </Button>
-      </div>
-    </form>
-  )
-}
-
-function CreateEmployeeForm({ onCreated }: { onCreated: () => void }) {
-  const mutation = useCreateEmployeeMutation()
-  const form = useForm<
-    z.input<typeof createEmployeeFormSchema>,
-    unknown,
-    CreateEmployeeFormValues
-  >({
-    resolver: zodResolver(createEmployeeFormSchema),
-    defaultValues: {
-      email: '',
-      employeeCode: '',
-      fullName: '',
-      nic: '',
-      phoneNumber: '',
-      dateOfBirth: '',
-      designation: '',
-      employmentType: 'PROBATION',
-      joiningDate: new Date().toISOString().slice(0, 10),
-      monthlySalary: 0,
-      dailyWageRate: 0,
-      overtimeEnabled: false,
-      overtimeRateType: 'MULTIPLIER',
-      overtimeRateValue: null,
-    },
-  })
-
-  function submit(values: CreateEmployeeFormValues) {
-    mutation.mutate(
-      {
-        email: values.email,
-        employeeCode: values.employeeCode,
-        fullName: values.fullName,
-        nic: values.nic,
-        phoneNumber: values.phoneNumber,
-        dateOfBirth: values.dateOfBirth,
-        designation: values.designation,
-        employmentType: values.employmentType,
-        joiningDate: values.joiningDate,
-        roleIds: [],
-        compensation: {
-          monthlySalary: values.monthlySalary,
-          dailyWageRate: values.dailyWageRate,
-          overtimeEnabled: values.overtimeEnabled,
-          overtimeRateType: values.overtimeRateType,
-          overtimeRateValue: values.overtimeRateValue,
-        },
-      },
-      {
-        onSuccess: () => {
-          form.reset()
-          onCreated()
-        },
-      },
-    )
-  }
-
-  return (
-    <Card className="p-5 sm:p-6">
-      <div className="mb-5">
-        <h2 className="font-semibold">New employee</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          The employee receives an invitation after the record is saved.
-        </p>
-      </div>
-      <form
-        className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
-        onSubmit={form.handleSubmit(submit)}
-        aria-busy={mutation.isPending}
-      >
-        <FormField label="Work email" error={form.formState.errors.email?.message}>
-          <Input id="employee-email" type="email" autoComplete="email" {...form.register('email')} />
-        </FormField>
-        <FormField label="Employee code" error={form.formState.errors.employeeCode?.message}>
-          <Input id="employee-code" {...form.register('employeeCode')} />
-        </FormField>
-        <FormField label="Full name" error={form.formState.errors.fullName?.message}>
-          <Input id="employee-name" {...form.register('fullName')} />
-        </FormField>
-        <FormField label="National ID" error={form.formState.errors.nic?.message}>
-          <Input id="employee-nic" {...form.register('nic')} />
-        </FormField>
-        <FormField label="Phone number" error={form.formState.errors.phoneNumber?.message}>
-          <Input id="employee-phone" type="tel" {...form.register('phoneNumber')} />
-        </FormField>
-        <FormField label="Date of birth" error={form.formState.errors.dateOfBirth?.message}>
-          <Input id="employee-date-of-birth" type="date" {...form.register('dateOfBirth')} />
-        </FormField>
-        <FormField label="Designation" error={form.formState.errors.designation?.message}>
-          <Input id="employee-designation" {...form.register('designation')} />
-        </FormField>
-        <FormField label="Employment type" error={form.formState.errors.employmentType?.message}>
-          <select
-            id="employee-employment-type"
-            className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-            {...form.register('employmentType')}
-          >
-            <option value="PROBATION">Probation</option>
-            <option value="PERMANENT">Permanent</option>
-            <option value="DAILY_WAGE">Daily wage</option>
-          </select>
-        </FormField>
-        <FormField label="Joining date" error={form.formState.errors.joiningDate?.message}>
-          <Input id="employee-joining-date" type="date" {...form.register('joiningDate')} />
-        </FormField>
-        <FormField label="Monthly salary" error={form.formState.errors.monthlySalary?.message}>
-          <Input
-            id="employee-monthly-salary"
-            type="number"
-            min="0"
-            step="0.01"
-            {...form.register('monthlySalary', { valueAsNumber: true })}
-          />
-        </FormField>
-        <FormField label="Daily wage rate" error={form.formState.errors.dailyWageRate?.message}>
-          <Input
-            id="employee-daily-wage"
-            type="number"
-            min="0"
-            step="0.01"
-            {...form.register('dailyWageRate', { valueAsNumber: true })}
-          />
-        </FormField>
-        <FormField label="Overtime rate type" error={form.formState.errors.overtimeRateType?.message}>
-          <select
-            id="employee-overtime-rate-type"
-            className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-            {...form.register('overtimeRateType')}
-          >
-            <option value="MULTIPLIER">Policy multiplier</option>
-            <option value="FIXED_HOURLY">Fixed hourly rate</option>
-          </select>
-        </FormField>
-        <FormField label="Overtime rate value" error={form.formState.errors.overtimeRateValue?.message}>
-          <Input
-            id="employee-overtime-rate-value"
-            type="number"
-            min="0"
-            step="0.01"
-            {...form.register('overtimeRateValue', {
-              setValueAs: (value: string) => value === '' ? null : Number(value),
-            })}
-          />
-        </FormField>
-        <label className="flex min-h-10 items-center gap-2 self-end text-sm">
-          <input
-            type="checkbox"
-            className="h-4 w-4 accent-primary"
-            {...form.register('overtimeEnabled')}
-          />
-          Overtime enabled
-        </label>
-        {mutation.error && (
-          <p className="sm:col-span-2 lg:col-span-3 text-sm text-destructive" role="alert">
-            {mutation.error.message}
-          </p>
-        )}
-        <div className="flex justify-end sm:col-span-2 lg:col-span-3">
-          <Button type="submit" disabled={mutation.isPending}>
-            {mutation.isPending ? 'Creating employee...' : 'Create employee'}
-          </Button>
-        </div>
-      </form>
-    </Card>
-  )
-}
-
-function FormField({
-  label,
-  error,
-  children,
-}: {
-  label: string
-  error?: string
-  children: ReactNode
-}) {
-  return (
-    <Label className={`block ${fieldClass}`}>
-      {label}
-      {children}
-      {error && <span className="block text-xs text-destructive">{error}</span>}
-    </Label>
   )
 }

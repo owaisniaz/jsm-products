@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Patch,
@@ -23,7 +24,9 @@ import { HrOperationsService } from './hr-operations.service.js';
 import { HrService } from './hr.service.js';
 import {
   CreateEmployeeDto,
+  CreateHrShiftDto,
   CreateLeaveRequestDto,
+  EmployeeListQueryDto,
   PayrollMonthSchema,
   PromoteEmployeeDto,
   ReviewLegacyLeaveBalancesDto,
@@ -73,8 +76,64 @@ export class HrController {
   @Get('employees')
   @RequirePermissions('employee:read')
   @UseGuards(TenantGuard, PermissionsGuard)
-  listEmployees(@Req() request: AuthenticatedRequest) {
-    return this.hrOperationsService.listEmployees(getActiveCompanyId(request));
+  listEmployees(
+    @Req() request: AuthenticatedRequest,
+    @Query() query: EmployeeListQueryDto,
+  ) {
+    return this.hrOperationsService.listEmployeesPage(
+      getActiveCompanyId(request),
+      query,
+    );
+  }
+
+  @Get('employees/options')
+  @RequirePermissions('employee:read')
+  @UseGuards(TenantGuard, PermissionsGuard)
+  listEmployeeOptions(@Req() request: AuthenticatedRequest) {
+    return this.hrOperationsService.listEmployeeOptions(
+      getActiveCompanyId(request),
+    );
+  }
+
+  @Get('shifts')
+  @RequirePermissions('employee:read')
+  @UseGuards(TenantGuard, PermissionsGuard)
+  listShifts(
+    @Req() request: AuthenticatedRequest,
+    @Query('activeOnly') activeOnly?: string,
+  ) {
+    return this.hrOperationsService.listShifts(
+      getActiveCompanyId(request),
+      activeOnly === 'true',
+    );
+  }
+
+  @Post('shifts')
+  @RequirePermissions('employee:create')
+  @UseGuards(TenantGuard, PermissionsGuard)
+  createShift(
+    @Req() request: AuthenticatedRequest,
+    @Body() body: CreateHrShiftDto,
+  ) {
+    return this.hrOperationsService.createShift(
+      getActiveCompanyId(request),
+      body,
+    );
+  }
+
+  @Put('shifts/:id')
+  @RequirePermissions('employee:create')
+  @UseGuards(TenantGuard, PermissionsGuard)
+  updateShift(
+    @Req() request: AuthenticatedRequest,
+    @Param('id') shiftId: string,
+    @Body() body: CreateHrShiftDto,
+  ) {
+    return this.hrOperationsService.updateShift(
+      getActiveCompanyId(request),
+      shiftId,
+      body,
+    );
   }
 
   @Post('employees')
@@ -113,6 +172,19 @@ export class HrController {
       getActiveCompanyId(request),
       employeeId,
       body,
+    );
+  }
+
+  @Delete('employees/:id')
+  @RequirePermissions('employee:create')
+  @UseGuards(TenantGuard, PermissionsGuard)
+  deactivateEmployee(
+    @Req() request: AuthenticatedRequest,
+    @Param('id') employeeId: string,
+  ) {
+    return this.hrService.deactivateEmployee(
+      getActiveCompanyId(request),
+      employeeId,
     );
   }
 
@@ -200,6 +272,7 @@ export class HrController {
     @Body() body: UpsertAttendanceDto,
   ) {
     return this.hrOperationsService.upsertAttendance(
+      request.user.sub,
       getActiveCompanyId(request),
       body,
     );

@@ -88,6 +88,12 @@ describe('CompaniesController', () => {
     expect(service.update).toHaveBeenCalledWith('owner-id', id, body);
   });
 
+  it('rejects invalid company timezone values', () => {
+    expect(() =>
+      UpdateCompanySchema.parse({ timeZone: 'Invalid/Timezone' }),
+    ).toThrow();
+  });
+
   it('passes the current user and id to soft delete', async () => {
     const id = new Types.ObjectId().toString();
     const response = makeCompanyResponse();
@@ -137,6 +143,7 @@ function makeCompanyResponse(
     companyCode: 'ACME_1',
     groupId: null,
     isActive: true,
+    timeZone: 'UTC',
     createdAt: now,
     updatedAt: now,
     ...overrides,

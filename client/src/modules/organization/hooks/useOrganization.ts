@@ -81,7 +81,7 @@ export function useCreateCompanyMutation() {
     onSuccess: async (company, variables) => {
       setCompany(company)
       if (variables.finishSetup === false) {
-        setCompanyDraft({ name: '', companyCode: '' })
+        setCompanyDraft({ name: '', companyCode: '', timeZone: 'UTC' })
         await queryClient.invalidateQueries({
           queryKey: ['tenant', 'companies', variables.groupId],
         })

@@ -1,13 +1,20 @@
+import { zodResolver } from '@hookform/resolvers/zod'
 import { useState } from 'react'
+import { useForm, useWatch } from 'react-hook-form'
+import { z } from 'zod'
 import type { PayrollRow } from '@/modules/hr/api/hr.api'
 import {
   useGeneratePayrollMutation,
   usePayrollPreviewQuery,
 } from '@/modules/hr/hooks/useHr'
 import { HrLoading, HrPage, HrQueryError } from '@/modules/hr/components/hr-ui'
+import { RHFInput } from '@/shared/components/form/rhf-input'
 import { Button } from '@/shared/components/ui/button'
 import { Card } from '@/shared/components/ui/card'
-import { Input } from '@/shared/components/ui/input'
+
+const payrollMonthSchema = z.object({
+  month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Select a valid payroll month.'),
+})
 
 function money(value: number): string {
   return value.toLocaleString(undefined, {
@@ -17,7 +24,12 @@ function money(value: number): string {
 }
 
 export function PayrollPage() {
-  const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7))
+  const [initialMonth] = useState(() => new Date().toISOString().slice(0, 7))
+  const form = useForm<z.infer<typeof payrollMonthSchema>>({
+    resolver: zodResolver(payrollMonthSchema),
+    defaultValues: { month: initialMonth },
+  })
+  const month = useWatch({ control: form.control, name: 'month' })
   const preview = usePayrollPreviewQuery(month)
   const generate = useGeneratePayrollMutation()
   const totals = (preview.data ?? []).reduce(
@@ -35,23 +47,29 @@ export function PayrollPage() {
       title="Payroll"
       description="Review a monthly payroll preview before generating immutable payslip snapshots for the active company."
     >
-      <Card className="flex flex-col gap-4 p-5 sm:flex-row sm:items-end sm:justify-between">
-        <label className="w-full max-w-xs space-y-1.5 text-sm font-medium">
-          Payroll month
-          <Input
-            type="month"
-            value={month}
-            onChange={(event) => setMonth(event.target.value)}
-          />
-        </label>
-        <Button
-          type="button"
-          disabled={generate.isPending || preview.isLoading || !preview.data?.length}
-          onClick={() => generate.mutate(month)}
-        >
-          {generate.isPending ? 'Generating payslips...' : 'Generate payslips'}
-        </Button>
-      </Card>
+      <form
+        className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between"
+        onSubmit={form.handleSubmit(({ month: selectedMonth }) =>
+          generate.mutate(selectedMonth),
+        )}
+      >
+        <Card className="flex w-full flex-col gap-4 p-5 sm:flex-row sm:items-end sm:justify-between">
+          <div className="w-full max-w-xs">
+            <RHFInput
+              control={form.control}
+              name="month"
+              label="Payroll month"
+              type="month"
+            />
+          </div>
+          <Button
+            type="submit"
+            disabled={generate.isPending || preview.isLoading || !preview.data?.length}
+          >
+            {generate.isPending ? 'Generating payslips...' : 'Generate payslips'}
+          </Button>
+        </Card>
+      </form>
       {generate.error && (
         <p className="text-sm text-destructive" role="alert">
           {generate.error.message}

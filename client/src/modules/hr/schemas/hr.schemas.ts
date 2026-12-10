@@ -8,6 +8,8 @@ export const createEmployeeFormSchema = z.object({
   phoneNumber: z.string().trim().min(5).max(30),
   dateOfBirth: z.string().min(1, 'Date of birth is required'),
   designation: z.string().trim().min(2).max(100),
+  department: z.string().trim().max(100),
+  shiftId: z.string().transform((value) => value === '__none' ? null : value),
   employmentType: z.enum(['PROBATION', 'PERMANENT', 'DAILY_WAGE']),
   joiningDate: z.string().min(1, 'Joining date is required'),
   monthlySalary: z.coerce.number().min(0),
@@ -24,6 +26,8 @@ export type CreateEmployeeFormValues = z.infer<
 export const updateEmployeeFormSchema = z.object({
   fullName: z.string().trim().min(2).max(100),
   designation: z.string().trim().min(2).max(100),
+  department: z.string().trim().max(100),
+  shiftId: z.string().transform((value) => value === '__none' ? null : value),
   monthlySalary: z.number().min(0),
   dailyWageRate: z.number().min(0),
   overtimeEnabled: z.boolean(),

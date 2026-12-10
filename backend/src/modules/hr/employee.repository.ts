@@ -1,8 +1,52 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
-import type { ClientSession, Model } from 'mongoose';
+import type { ClientSession, Model, PipelineStage } from 'mongoose';
 import { Employee, type EmployeeDocument } from './schemas/employee.schema.js';
+import type { EmployeeListQuerySchema } from './hr.schemas.js';
+
+type EmployeeListQuery = typeof EmployeeListQuerySchema._output;
+
+export interface EmployeeListRow {
+  id: string;
+  userId: string;
+  email: string | null;
+  employeeCode: string;
+  fullName: string;
+  department: string | null;
+  nic: string;
+  phoneNumber: string;
+  dateOfBirth: Date;
+  pictureUrl: string;
+  designation: string;
+  reportingManagerId: string | null;
+  reportingManagerName: string | null;
+  shift: {
+    id: string;
+    name: string;
+    startTime: string;
+    endTime: string;
+    breakDurationMinutes: number;
+    workingDays: number[];
+    gracePeriodMinutes: number;
+    isActive: boolean;
+  } | null;
+  employmentType: Employee['employmentType'];
+  joiningDate: Date;
+  probationEndDate: Date | null;
+  compensation: Employee['compensation'];
+  policyOverrides: Employee['policyOverrides'];
+  leaveBalances: Employee['leaveBalances'];
+  leaves?: Employee['leaves'];
+  legacyLeavesReviewedAt: Date | null;
+  isActive: boolean;
+}
+
+export interface EmployeeOption {
+  id: string;
+  fullName: string;
+  employeeCode: string;
+}
 
 export interface CreateEmployeeData {
   userId: Types.ObjectId;
@@ -15,6 +59,8 @@ export interface CreateEmployeeData {
   pictureAssetId?: Types.ObjectId | null;
   designation?: string;
   reportingManagerId?: Types.ObjectId | null;
+  department?: string | null;
+  shiftId?: Types.ObjectId | null;
   employmentType: 'PROBATION' | 'PERMANENT' | 'DAILY_WAGE';
   joiningDate: Date;
   probationEndDate: Date | null;
@@ -48,6 +94,8 @@ export interface EmployeeUpdateData {
   pictureAssetId?: Types.ObjectId | null;
   designation?: string;
   reportingManagerId?: Types.ObjectId | null;
+  department?: string | null;
+  shiftId?: Types.ObjectId | null;
   employmentType?: 'PROBATION' | 'PERMANENT' | 'DAILY_WAGE';
   joiningDate?: Date;
   probationEndDate?: Date | null;
@@ -103,6 +151,204 @@ export class EmployeeRepository {
       })
       .sort({ fullName: 1 })
       .exec();
+  }
+
+  listOptionsByCompany(companyId: string): Promise<EmployeeOption[]> {
+    return this.model
+      .find({
+        companyId: new Types.ObjectId(companyId),
+        isActive: true,
+      })
+      .select({ _id: 1, fullName: 1, employeeCode: 1 })
+      .sort({ fullName: 1 })
+      .lean()
+      .exec()
+      .then((employees) =>
+        employees.map((employee) => ({
+          id: employee._id.toString(),
+          fullName: employee.fullName,
+          employeeCode: employee.employeeCode,
+        })),
+      );
+  }
+
+  async listByCompanyPage(
+    companyId: string,
+    query: EmployeeListQuery,
+  ): Promise<{ data: EmployeeListRow[]; totalRecords: number }> {
+    const filters = query.filters;
+    const statuses = filters.status
+      ? Array.isArray(filters.status)
+        ? filters.status
+        : [filters.status]
+      : ['active'];
+    const statusMatch =
+      statuses.includes('all') ||
+      (statuses.includes('active') && statuses.includes('inactive'))
+        ? {}
+        : statuses.includes('inactive')
+          ? { isActive: false }
+          : { isActive: true };
+    const employmentTypes = filters.employmentType
+      ? Array.isArray(filters.employmentType)
+        ? filters.employmentType
+        : [filters.employmentType]
+      : [];
+    const shiftIds = filters.shiftId
+      ? Array.isArray(filters.shiftId)
+        ? filters.shiftId
+        : [filters.shiftId]
+      : [];
+    const match: Record<string, unknown> = {
+      companyId: new Types.ObjectId(companyId),
+      ...statusMatch,
+      ...(employmentTypes.length
+        ? {
+            employmentType:
+              employmentTypes.length === 1
+                ? employmentTypes[0]
+                : { $in: employmentTypes },
+          }
+        : {}),
+      ...(shiftIds.length
+        ? {
+            shiftId:
+              shiftIds.length === 1
+                ? new Types.ObjectId(shiftIds[0])
+                : { $in: shiftIds.map((id) => new Types.ObjectId(id)) },
+          }
+        : {}),
+      ...(filters.department
+        ? { department: new RegExp(this.escapeRegex(filters.department), 'i') }
+        : {}),
+    };
+    const pipeline: PipelineStage[] = [{ $match: match }];
+
+    pipeline.push(
+      {
+        $lookup: {
+          from: 'users',
+          localField: 'userId',
+          foreignField: '_id',
+          as: 'user',
+        },
+      },
+      { $unwind: { path: '$user', preserveNullAndEmptyArrays: true } },
+    );
+
+    if (query.search) {
+      const search = new RegExp(this.escapeRegex(query.search), 'i');
+      pipeline.push({
+        $match: {
+          $or: [
+            { fullName: search },
+            { employeeCode: search },
+            { nic: search },
+            { phoneNumber: search },
+            { department: search },
+            { designation: search },
+            { 'user.email': search },
+          ],
+        },
+      });
+    }
+
+    const sortField =
+      query.sortBy === 'email' ? 'user.email' : query.sortBy;
+    const direction = query.sortOrder === 'asc' ? 1 : -1;
+    pipeline.push({
+      $facet: {
+        data: [
+          { $sort: { [sortField]: direction, _id: 1 } },
+          { $skip: (query.page - 1) * query.limit },
+          { $limit: query.limit },
+          {
+            $lookup: {
+              from: 'employees',
+              localField: 'reportingManagerId',
+              foreignField: '_id',
+              as: 'manager',
+            },
+          },
+          {
+            $unwind: {
+              path: '$manager',
+              preserveNullAndEmptyArrays: true,
+            },
+          },
+          {
+            $lookup: {
+              from: 'hr_shifts',
+              localField: 'shiftId',
+              foreignField: '_id',
+              as: 'shift',
+            },
+          },
+          { $unwind: { path: '$shift', preserveNullAndEmptyArrays: true } },
+          {
+            $project: {
+              _id: 0,
+              id: { $toString: '$_id' },
+              userId: { $toString: '$userId' },
+              email: { $ifNull: ['$user.email', null] },
+              employeeCode: 1,
+              fullName: 1,
+              department: { $ifNull: ['$department', null] },
+              nic: 1,
+              phoneNumber: 1,
+              dateOfBirth: 1,
+              pictureUrl: 1,
+              designation: 1,
+              reportingManagerId: {
+                $cond: [
+                  { $ifNull: ['$manager._id', false] },
+                  { $toString: '$manager._id' },
+                  null,
+                ],
+              },
+              reportingManagerName: { $ifNull: ['$manager.fullName', null] },
+              shift: {
+                $cond: [
+                  { $ifNull: ['$shift._id', false] },
+                  {
+                    id: { $toString: '$shift._id' },
+                    name: '$shift.name',
+                    startTime: '$shift.startTime',
+                    endTime: '$shift.endTime',
+                    breakDurationMinutes: '$shift.breakDurationMinutes',
+                    workingDays: '$shift.workingDays',
+                    gracePeriodMinutes: '$shift.gracePeriodMinutes',
+                    isActive: '$shift.isActive',
+                  },
+                  null,
+                ],
+              },
+              employmentType: 1,
+              joiningDate: 1,
+              probationEndDate: 1,
+              compensation: 1,
+              policyOverrides: 1,
+              leaveBalances: 1,
+              leaves: 1,
+              legacyLeavesReviewedAt: 1,
+              isActive: 1,
+            },
+          },
+        ],
+        meta: [{ $count: 'totalRecords' }],
+      },
+    });
+
+    const [result] = await this.model
+      .aggregate<{
+        data: EmployeeListRow[];
+        meta: { totalRecords: number }[];
+      }>(pipeline)
+      .exec();
+    return {
+      data: result?.data ?? [],
+      totalRecords: result?.meta[0]?.totalRecords ?? 0,
+    };
   }
 
   listByIdsInCompany(
@@ -262,6 +508,7 @@ export class EmployeeRepository {
   deactivateInCompany(
     employeeId: string,
     companyId: string,
+    session?: ClientSession,
   ): Promise<EmployeeDocument | null> {
     return this.model
       .findOneAndUpdate(
@@ -271,8 +518,16 @@ export class EmployeeRepository {
           isActive: true,
         },
         { $set: { isActive: false } },
-        { new: true, runValidators: true },
+        {
+          new: true,
+          runValidators: true,
+          ...(session ? { session } : {}),
+        },
       )
       .exec();
+  }
+
+  private escapeRegex(value: string): string {
+    return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   }
 }
